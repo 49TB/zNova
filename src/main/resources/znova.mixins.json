@@ -4,10 +4,13 @@
   "compatibilityLevel": "JAVA_21",
   "minVersion": "0.8",
   "client": [
+    "DrawContextAccessor",
+    "DrawContextMixin",
     "InGameHudMixin",
     "LogoDrawerMixin",
     "MouseMixin",
     "PressableWidgetMixin",
+    "ScreenInvoker",
     "ScreenMixin",
     "SplashOverlayMixin",
     "TitleScreenMixin"

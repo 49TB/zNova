@@ -1,21 +1,25 @@
 package dev.znova.util;
 
+import dev.znova.gui.ClickGuiScreen;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix3x2fStack;
 
 /**
- * Drawing helpers built entirely on {@link DrawContext}, so they work in the HUD, in
- * screens and on top of the splash overlay.
+ * Drawing helpers built on {@link DrawContext}, so they work in the HUD, in screens and on
+ * top of the splash overlay.
  * <p>
- * Rounded shapes are not snapped to whole pixels. Every edge is rasterised from the exact
- * geometry: the shape is cut into horizontal bands, the straight middle of a rectangle is
- * emitted as a single block, and each row of the four corners is filled on a quarter-pixel
- * grid with an alpha proportional to its real coverage. The result is a genuinely
- * anti-aliased silhouette (no stair steps at any GUI scale) that still goes through the
- * vanilla GUI render state, so it needs no custom shader or extra framebuffer.
+ * On the title screen and in the ClickGUI, rounded shapes are delegated to
+ * {@link SdfRenderer}: a single quad per shape, an exact float-precision rounded-box SDF and
+ * a {@code fwidth}/{@code smoothstep} feather, so edges are anti-aliased at the sub-pixel
+ * level at any GUI scale. The CPU path below is the fallback used by the splash overlay and
+ * the in-game HUD: it cuts each rounded corner into horizontal bands and emits them on a
+ * quarter-pixel grid with coverage-derived alpha, so those surfaces stay smooth without a
+ * shader while the renderer is not ready.
  */
 public final class RenderUtils {
     /** Geometry is emitted on a quarter-pixel grid. */
@@ -90,8 +94,24 @@ public final class RenderUtils {
 
     /* --------------------------------------------------------------- shapes */
 
+    /**
+     * Whether the branded screens should use the GPU SDF path. The splash screen and the
+     * in-game HUD render before/without a screen and keep the CPU rasteriser, whose output
+     * is already sub-pixel anti-aliased; the title screen and ClickGUI get the shader.
+     */
+    private static boolean useSdf() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return client != null
+                && (client.currentScreen instanceof TitleScreen
+                || client.currentScreen instanceof ClickGuiScreen);
+    }
+
     /** Anti-aliased rounded rectangle. Radius is clamped to half of the shorter side. */
     public static void roundedRect(DrawContext context, float x, float y, float width, float height, float radius, int color) {
+        if (useSdf()) {
+            SdfRenderer.rect(context, x, y, width, height, radius, color);
+            return;
+        }
         paint(context, x, y, width, height, radius, color, 0.0F);
     }
 
@@ -100,6 +120,10 @@ public final class RenderUtils {
      * an inset copy of it, so the arc thickness stays constant all the way around.
      */
     public static void roundedBorder(DrawContext context, float x, float y, float width, float height, float radius, float thickness, int color) {
+        if (useSdf()) {
+            SdfRenderer.border(context, x, y, width, height, radius, Math.max(1.0F, thickness), color);
+            return;
+        }
         paint(context, x, y, width, height, radius, color, Math.max(1.0F, thickness));
     }
 
@@ -298,6 +322,7 @@ public final class RenderUtils {
             return;
         }
         int rgb = color & 0xFFFFFF;
+        boolean sdf = useSdf();
         for (int layer = layers; layer >= 1; layer--) {
             float expand = spread * layer / layers;
             float strength = 1.0F - (layer - 1) / (float) layers;
@@ -305,8 +330,17 @@ public final class RenderUtils {
             if (alpha <= 1) {
                 continue;
             }
-            roundedRect(context, x - expand, y - expand, width + expand * 2.0F, height + expand * 2.0F,
-                    radius + expand, alpha << 24 | rgb);
+            float glowX = x - expand;
+            float glowY = y - expand;
+            float glowWidth = width + expand * 2.0F;
+            float glowHeight = height + expand * 2.0F;
+            float glowRadius = radius + expand;
+            int glowColor = alpha << 24 | rgb;
+            if (sdf) {
+                SdfRenderer.rect(context, glowX, glowY, glowWidth, glowHeight, glowRadius, glowColor);
+            } else {
+                paint(context, glowX, glowY, glowWidth, glowHeight, glowRadius, glowColor, 0.0F);
+            }
         }
     }
 
@@ -332,6 +366,10 @@ public final class RenderUtils {
     public static void roundedHorizontalGradient(DrawContext context, float x, float y, float width, float height,
                                                  float radius, int leftColor, int rightColor) {
         if (width <= 0.0F || height <= 0.0F) {
+            return;
+        }
+        if (useSdf()) {
+            SdfRenderer.gradient(context, x, y, width, height, radius, leftColor, rightColor);
             return;
         }
         int columns = Math.max(1, Math.round(width));

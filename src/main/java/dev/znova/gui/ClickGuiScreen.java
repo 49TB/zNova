@@ -11,28 +11,34 @@ import dev.znova.module.setting.Setting;
 import dev.znova.module.setting.SliderSetting;
 import dev.znova.module.setting.TextSetting;
 import dev.znova.util.Animation;
+import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.KeyNames;
 import dev.znova.util.RenderUtils;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.util.InputUtil;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The zNova ClickGUI: a centered, rounded glass window in the style of modern client menus.
  * <p>
  * The primary layer shows a search bar, a category sidebar and one smoothly scrolling grid of
- * module cards with their toggle switches. Opening a card slides the content area to a
- * secondary settings layer with a back button, the universal keybind and every module
- * setting, including four-channel colour pickers. A HUD editor button in the header opens the
+ * module cards with their toggle switches. Left-clicking a card toggles its module in place;
+ * right-clicking a card (or clicking its gear) slides the content area to a secondary
+ * settings layer with a back button, the universal keybind and every module setting,
+ * including four-channel colour pickers. A HUD editor button in the header opens the
  * drag-and-drop HUD layout screen.
  * <p>
  * Layout is band based: the category header, the scrollable grid viewport and the footer each
@@ -69,10 +75,18 @@ public final class ClickGuiScreen extends Screen {
     private static final float SWITCH_HEIGHT = 14.0F;
     private static final float SWITCH_MARGIN = 9.0F;
     private static final float SWITCH_TOP = 9.0F;
+    private static final float SETTINGS_ICON_SIZE = 14.0F;
+    private static final float SETTINGS_ICON_GAP = 4.0F;
     private static final float SETTINGS_SWITCH_MARGIN = 34.0F;
     private static final float SETTINGS_SWITCH_TOP = 4.0F;
 
+    private static final float COMPACT_CARD_WIDTH = 140.0F;
+
     private final Animation layer = new Animation(20.0F, 1.0F);
+    private final Map<Module, Animation> toggleAnimations = new HashMap<>();
+    private Screen returnScreen;
+    /** The key that opened this GUI, ignored until it is released so key-repeat cannot close it. */
+    private int ignoreToggleKey = -1;
 
     private Category category = Category.VISUAL;
     private Module selected;
@@ -124,6 +138,32 @@ public final class ClickGuiScreen extends Screen {
 
     public ClickGuiScreen() {
         super(Text.literal("zNova"));
+    }
+
+    /** Remembers the screen to restore when this GUI closes (the title screen, or null). */
+    public ClickGuiScreen returnTo(Screen screen) {
+        this.returnScreen = screen;
+        return this;
+    }
+
+    /**
+     * Marks the key that opened the GUI. Minecraft delivers key repeats to screens, so without
+     * this a held hotkey would open the GUI and immediately close it again. The key is ignored
+     * until its release; if it was already released when the screen opens there is nothing to
+     * ignore, so a quick tap still behaves normally.
+     */
+    public ClickGuiScreen ignoreToggleUntilRelease(int keyCode) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        this.ignoreToggleKey = keyCode >= 0 && client != null
+                && InputUtil.isKeyPressed(client.getWindow(), keyCode) ? keyCode : -1;
+        return this;
+    }
+
+    /** Closes back to the screen this GUI was opened from, instead of always to the game. */
+    public void closeToReturn() {
+        ConfigManager.save();
+        MinecraftClient client = this.client == null ? MinecraftClient.getInstance() : this.client;
+        client.setScreen(this.returnScreen);
     }
 
     /** Opens directly on a module's settings layer, used by the HUD editor style button. */
@@ -288,6 +328,20 @@ public final class ClickGuiScreen extends Screen {
 
     /* --------------------------------------------------------------- render */
 
+    /**
+     * The title screen stops rendering as soon as this screen is set. Draw the branded
+     * backdrop instead of letting the default world-null path render the vanilla panorama;
+     * in game, keep the normal blur/darkening so the world stays visible through the modal.
+     */
+    @Override
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
+        if (this.client.world == null) {
+            Brand.backdrop(context, 1.0F);
+        } else {
+            super.renderBackground(context, mouseX, mouseY, deltaTicks);
+        }
+    }
+
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
         layout();
@@ -351,14 +405,17 @@ public final class ClickGuiScreen extends Screen {
                 RenderUtils.fit(textRenderer, field, this.searchWidth - 16.0F),
                 this.searchX + 7.0F, this.searchY + 5.0F, fieldColor, false);
 
-        boolean hudHover = isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY,
+        // The HUD editor needs a world to preview elements against; keep the button visible
+        // but inert and dimmed on the title screen.
+        boolean hudAvailable = this.client.world != null;
+        boolean hudHover = hudAvailable && isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY,
                 HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT);
         RenderUtils.roundedRect(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT, 5.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, hudHover ? 58 : 26));
+                ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? (hudHover ? 58 : 26) : 10));
         RenderUtils.roundedBorder(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT,
-                5.0F, 1.0F, ColorUtils.rgba(ColorUtils.CYAN, hudHover ? 150 : 60));
+                5.0F, 1.0F, ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? (hudHover ? 150 : 60) : 26));
         RenderUtils.textCentered(context, textRenderer, "HUD", this.hudButtonX + HUD_BUTTON_WIDTH / 2.0F,
-                this.hudButtonY + 5.0F, ColorUtils.rgba(ColorUtils.CYAN, 245), false);
+                this.hudButtonY + 5.0F, ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? 245 : 70), false);
 
         RenderUtils.hairline(context, this.panelX + 8.0F, this.panelY + HEADER_HEIGHT - 2.0F,
                 this.panelWidth - 16.0F, ColorUtils.rgba(0xFFFFFF, 16));
@@ -445,13 +502,15 @@ public final class ClickGuiScreen extends Screen {
         }
 
         for (Card card : this.cards) {
-            float x = card.x + offset;
-            float y = card.y - this.gridScroll;
+            CardGeometry geometry = cardGeometry(card, offset);
+            float x = geometry.x();
+            float y = geometry.y();
             if (y + card.height < this.gridTop || y > this.gridBottom) {
                 continue;
             }
             boolean hover = inViewport && isInside(mouseX, mouseY, x, y, card.width, card.height);
             boolean on = card.module.isEnabled();
+            float switchAmount = switchAmount(card.module);
             int accent = card.module.getCategory().getAccentColor();
 
             int fill = on
@@ -475,24 +534,51 @@ public final class ClickGuiScreen extends Screen {
             RenderUtils.textCentered(context, textRenderer, card.module.getCategory().getIcon(),
                     iconX + 12.0F, iconY + 8.0F, accent, false);
 
-            float textX = iconX + 30.0F;
-            float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
+            float textX = geometry.textX();
+            // On a very narrow panel the gear/switch would overlap the icon and text. The
+            // card keeps its full click behaviour (left toggles, right opens settings) and
+            // simply drops the decorative controls instead of drawing collisions.
+            boolean compact = geometry.compact();
+            float switchX = geometry.switchX();
+            float gearX = geometry.gearX();
+            float gearY = geometry.gearY();
+            float textRight = geometry.textRight();
             String keybind = card.module.getKeybind() == KeyNames.NONE
                     ? null : "[" + card.module.getKeybindName() + "]";
 
             RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getName(), switchX - textX - 8.0F),
+                    RenderUtils.fit(textRenderer, card.module.getName(), textRight - textX),
                     textX, y + 8.0F, 0xFFF7FDFF, false);
             RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getDescription(), switchX - textX - 8.0F),
+                    RenderUtils.fit(textRenderer, card.module.getDescription(), textRight - textX),
                     textX, y + 21.0F, ColorUtils.rgba(0x8B95A6, 215), false);
 
             if (keybind != null) {
-                RenderUtils.text(context, textRenderer, keybind, textX, y + 32.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 200), false);
+                RenderUtils.text(context, textRenderer,
+                        RenderUtils.fit(textRenderer, keybind, textRight - textX),
+                        textX, y + 32.0F, ColorUtils.rgba(ColorUtils.CYAN, 200), false);
             }
 
-            drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, on);
+            if (!compact) {
+                // Dedicated settings affordance: three tiny sliders. Right-click anywhere on
+                // the card also opens settings, and left-click toggles the module.
+                boolean gearHover = inViewport && isInside(mouseX, mouseY, gearX, gearY,
+                        SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
+                RenderUtils.roundedRect(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
+                        ColorUtils.rgba(0xFFFFFF, gearHover ? 20 : 8));
+                RenderUtils.roundedBorder(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
+                        1.0F, ColorUtils.rgba(0xFFFFFF, gearHover ? 48 : 18));
+                for (int line = 0; line < 3; line++) {
+                    float lineY = gearY + 4.0F + line * 3.0F;
+                    RenderUtils.roundedRect(context, gearX + 3.0F, lineY, 8.0F, 1.0F, 0.5F,
+                            ColorUtils.rgba(0xFFFFFF, 80));
+                    float knobX = gearX + 4.0F + (line == 0 ? 1.0F : line == 1 ? 4.5F : 2.0F);
+                    RenderUtils.roundedRect(context, knobX, lineY - 1.0F, 2.0F, 3.0F, 1.0F,
+                            ColorUtils.rgba(ColorUtils.CYAN, 210));
+                }
+
+                drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, switchAmount);
+            }
         }
 
         context.disableScissor();
@@ -525,23 +611,50 @@ public final class ClickGuiScreen extends Screen {
                 ColorUtils.rgba(0xFFFFFF, 55));
     }
 
-    private void drawSwitch(DrawContext context, float x, float y, float width, float height, boolean on) {
-        if (on) {
+    /**
+     * One authoritative card geometry for both painting and hit-testing. Keeping this in one
+     * place means a compact card cannot draw a gear that its mouse handler refuses to open.
+     */
+    private CardGeometry cardGeometry(Card card, float offset) {
+        float x = card.x + offset;
+        float y = card.y - this.gridScroll;
+        float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
+        float gearX = switchX - SETTINGS_ICON_GAP - SETTINGS_ICON_SIZE;
+        float gearY = y + (card.height - SETTINGS_ICON_SIZE) / 2.0F;
+        boolean compact = card.width < COMPACT_CARD_WIDTH;
+        float textX = x + 39.0F;
+        float textRight = compact ? x + card.width - 9.0F : gearX - 8.0F;
+        return new CardGeometry(x, y, textX, textRight, switchX, gearX, gearY, compact);
+    }
+
+    /** Smoothly interpolates the switch after a click instead of snapping between states. */
+    private float switchAmount(Module module) {
+        Animation animation = this.toggleAnimations.computeIfAbsent(module,
+                value -> new Animation(24.0F, value.isEnabled() ? 1.0F : 0.0F));
+        animation.setTarget(module.isEnabled() ? 1.0F : 0.0F);
+        return animation.get();
+    }
+
+    private void drawSwitch(DrawContext context, float x, float y, float width, float height, float amount) {
+        float eased = amount * amount * (3.0F - 2.0F * amount);
+        if (eased > 0.01F) {
             RenderUtils.glow(context, x, y, width, height, height / 2.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, 90), 2, 2.5F);
+                    ColorUtils.rgba(ColorUtils.CYAN, Math.round(90.0F * eased)), 2, 2.5F);
         }
         RenderUtils.roundedRect(context, x, y, width, height, height / 2.0F,
-                on ? ColorUtils.rgba(ColorUtils.CYAN, 165) : ColorUtils.rgba(0xFFFFFF, 26));
-        if (!on) {
+                ColorUtils.lerp(ColorUtils.rgba(0xFFFFFF, 26), ColorUtils.rgba(ColorUtils.CYAN, 165), eased));
+        int borderAlpha = Math.round(24.0F * (1.0F - eased));
+        if (borderAlpha > 0) {
             RenderUtils.roundedBorder(context, x, y, width, height, height / 2.0F, 1.0F,
-                    ColorUtils.rgba(0xFFFFFF, 24));
+                    ColorUtils.rgba(0xFFFFFF, borderAlpha));
         }
         float knob = height - 4.0F;
-        float knobX = on ? x + width - knob - 2.0F : x + 2.0F;
+        float knobX = x + 2.0F + eased * (width - knob - 4.0F);
         RenderUtils.roundedRect(context, knobX, y + 2.0F, knob, knob, knob / 2.0F,
-                on ? 0xFF06131A : 0xFFC7D2DE);
+                ColorUtils.lerp(0xFFC7D2DE, 0xFF06131A, eased));
         RenderUtils.roundedRect(context, knobX + knob * 0.25F, y + 2.0F + knob * 0.18F,
-                knob * 0.4F, knob * 0.3F, knob * 0.15F, ColorUtils.rgba(0xFFFFFF, on ? 70 : 45));
+                knob * 0.4F, knob * 0.3F, knob * 0.15F,
+                ColorUtils.rgba(0xFFFFFF, Math.round(45.0F + 25.0F * eased)));
     }
 
     private void renderSettings(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY, float offset) {
@@ -625,7 +738,7 @@ public final class ClickGuiScreen extends Screen {
                 RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 7.0F,
                         ColorUtils.rgba(0xC3D2E0, 235), false);
                 drawSwitch(context, x + width - SETTINGS_SWITCH_MARGIN, y + SETTINGS_SWITCH_TOP,
-                        SWITCH_WIDTH, SWITCH_HEIGHT, setting.getValue());
+                        SWITCH_WIDTH, SWITCH_HEIGHT, setting.getValue() ? 1.0F : 0.0F);
             }
             case TEXT -> {
                 TextSetting setting = (TextSetting) row.setting;
@@ -709,8 +822,16 @@ public final class ClickGuiScreen extends Screen {
         RenderUtils.roundedBorder(context, x, y, width, 4.0F, 2.0F, 1.0F, ColorUtils.rgba(0xFFFFFF, 16));
         float filled = width * clamped;
         if (filled > 1.0F) {
-            RenderUtils.roundedHorizontalGradient(context, x, y, Math.max(4.0F, filled), 4.0F, 2.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, 245), ColorUtils.rgba(ColorUtils.VIOLET, 245));
+            // A very short fill has no room for a visible gradient, and the SDF quad's 1.5px
+            // AA padding would shift its endpoints noticeably. Use the solid leading colour
+            // for that sliver and the full cyan-to-violet ramp once there is room for it.
+            if (filled < 12.0F) {
+                RenderUtils.roundedRect(context, x, y, Math.max(4.0F, filled), 4.0F, 2.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 245));
+            } else {
+                RenderUtils.roundedHorizontalGradient(context, x, y, filled, 4.0F, 2.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 245), ColorUtils.rgba(ColorUtils.VIOLET, 245));
+            }
         }
         float knobX = x + filled;
         RenderUtils.circle(context, knobX, y + 2.0F, 3.5F, 0xFFF7FDFF);
@@ -750,7 +871,7 @@ public final class ClickGuiScreen extends Screen {
         }
         this.editingText = null;
 
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && this.client.world != null
                 && isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT)) {
             ConfigManager.save();
             this.client.setScreen(new HudEditorScreen());
@@ -794,22 +915,32 @@ public final class ClickGuiScreen extends Screen {
         // been scrolled behind the header or the footer.
         if (isInsideGridViewport(mouseX, mouseY)) {
             for (Card card : this.cards) {
-                float y = card.y - this.gridScroll;
+                CardGeometry geometry = cardGeometry(card, this.layerOffset);
+                float y = geometry.y();
                 if (y + card.height < this.gridTop || y > this.gridBottom) {
                     continue;
                 }
-                float x = card.x + this.layerOffset;
-                if (!isInside(mouseX, mouseY, x, y, card.width, card.height)) {
+                if (!isInside(mouseX, mouseY, geometry.x(), y, card.width, card.height)) {
                     continue;
                 }
-                float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
-                boolean onSwitch = mouseX >= switchX - 4.0F && mouseX <= switchX + SWITCH_WIDTH + 4.0F
-                        && mouseY >= y + SWITCH_TOP - 4.0F
-                        && mouseY <= y + SWITCH_TOP + SWITCH_HEIGHT + 4.0F;
-                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT || onSwitch) {
-                    card.module.toggle();
-                } else {
+                boolean onGear = !geometry.compact() && isInside(mouseX, mouseY,
+                        geometry.gearX(), geometry.gearY(),
+                        SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
+
+                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+                    // Secondary click always opens configuration.
                     openSettings(card.module);
+                    return true;
+                }
+                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    if (onGear) {
+                        openSettings(card.module);
+                    } else {
+                        // Primary click is a toggle everywhere on the card, including the
+                        // switch. Settings never open from a left click.
+                        card.module.toggle();
+                    }
+                    return true;
                 }
                 return true;
             }
@@ -938,6 +1069,13 @@ public final class ClickGuiScreen extends Screen {
     public boolean keyPressed(KeyInput input) {
         int key = input.getKeycode();
 
+        // Swallow repeats of the key that opened the screen before they can reach search,
+        // keybind listening, text editing or the close toggle. A missed release costs one
+        // swallowed press and is cleared by that press's release; it never locks the GUI.
+        if (key == this.ignoreToggleKey) {
+            return true;
+        }
+
         if (this.editingText != null) {
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_ESCAPE) {
                 this.editingText = null;
@@ -1010,10 +1148,10 @@ public final class ClickGuiScreen extends Screen {
             }
         }
 
-        // RSHIFT always leaves the whole GUI, ESC backs out one layer.
-        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT) {
-            ConfigManager.save();
-            this.client.setScreen(null);
+        // The configured ClickGUI key (and RSHIFT) leaves the whole GUI; ESC backs out one
+        // layer. Closing restores the title screen when the GUI was opened from it.
+        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT || ZNovaClient.isClickGuiKey(key)) {
+            closeToReturn();
             return true;
         }
         if (key == GLFW.GLFW_KEY_ESCAPE) {
@@ -1021,11 +1159,19 @@ public final class ClickGuiScreen extends Screen {
                 closeSettings();
                 return true;
             }
-            ConfigManager.save();
-            this.client.setScreen(null);
+            closeToReturn();
             return true;
         }
         return super.keyPressed(input);
+    }
+
+    @Override
+    public boolean keyReleased(KeyInput input) {
+        if (input.getKeycode() == this.ignoreToggleKey) {
+            this.ignoreToggleKey = -1;
+            return true;
+        }
+        return super.keyReleased(input);
     }
 
     @Override
@@ -1063,6 +1209,10 @@ public final class ClickGuiScreen extends Screen {
     }
 
     private record Card(Module module, float x, float y, float width, float height) {
+    }
+
+    private record CardGeometry(float x, float y, float textX, float textRight,
+                                float switchX, float gearX, float gearY, boolean compact) {
     }
 
     private enum RowKind { KEYBIND, TEXT, BOOLEAN, MODE, SLIDER, COLOR }

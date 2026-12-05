@@ -1,5 +1,6 @@
 package dev.znova.mixin;
 
+import dev.znova.gui.ClickGuiScreen;
 import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.Logo;
@@ -8,6 +9,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,6 +28,26 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(TitleScreen.class)
 public abstract class TitleScreenMixin {
+    private static final int MODS_BUTTON_WIDTH = 98;
+    private static final int MODS_BUTTON_HEIGHT = 18;
+
+    /**
+     * Adds a real button (not a painted hot spot) so it gets vanilla focus, narration and
+     * press handling. It sits in the top-right corner, clear of the logo and the action
+     * column, and is restyled by {@code PressableWidgetMixin} like every other menu row.
+     */
+    @Inject(method = "init", at = @At("TAIL"))
+    private void znova$addClickGuiButton(CallbackInfo ci) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        TitleScreen title = (TitleScreen) (Object) this;
+        int x = client.getWindow().getScaledWidth() - 12 - MODS_BUTTON_WIDTH;
+        ((ScreenInvoker) (Object) this).znova$addDrawableChild(ButtonWidget.builder(
+                        Text.literal("zNova Mods"),
+                        button -> client.setScreen(new ClickGuiScreen().returnTo(title)))
+                .dimensions(x, 12, MODS_BUTTON_WIDTH, MODS_BUTTON_HEIGHT)
+                .build());
+    }
+
     @Inject(method = "render", at = @At("TAIL"))
     private void znova$renderBrandHeader(DrawContext context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();

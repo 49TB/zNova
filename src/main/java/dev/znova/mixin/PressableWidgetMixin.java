@@ -8,7 +8,6 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.widget.PressableWidget;
 import net.minecraft.text.Text;
-import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -20,13 +19,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * 1.21.11 builds Singleplayer/Multiplayer/Realms at 200x20 and Options/Quit at 98x20, while
  * the language and accessibility icons are 20x20. The width gate therefore covers every
  * action row and leaves the icon buttons on their vanilla renderer, where their sprites are
- * drawn. Input, focus, narration and the press action stay entirely vanilla; only the
- * painted plate is replaced with the rounded glass style used by the ClickGUI.
+ * drawn. The height gate keeps the 10px copyright/link rows out of the styling; otherwise
+ * they would turn into full-width glass buttons. Input, focus, narration and the press
+ * action stay entirely vanilla; only the painted plate is replaced with the rounded glass
+ * style used by the ClickGUI.
  */
 @Mixin(PressableWidget.class)
 public abstract class PressableWidgetMixin {
     /** Narrower than any action row (98px), wider than any icon button (20px). */
     private static final int MIN_MENU_BUTTON_WIDTH = 90;
+    /** The copyright/link rows are only 10px tall; they must keep their own renderer. */
+    private static final int MIN_MENU_BUTTON_HEIGHT = 16;
     private static final int MAX_MENU_BUTTON_HEIGHT = 30;
 
     @Inject(method = "renderWidget", at = @At("HEAD"), cancellable = true)
@@ -39,6 +42,7 @@ public abstract class PressableWidgetMixin {
         PressableWidget self = (PressableWidget) (Object) this;
         Text label = self.getMessage();
         if (self.getWidth() < MIN_MENU_BUTTON_WIDTH
+                || self.getHeight() < MIN_MENU_BUTTON_HEIGHT
                 || self.getHeight() > MAX_MENU_BUTTON_HEIGHT
                 || label.getString().isEmpty()) {
             return;
@@ -54,9 +58,11 @@ public abstract class PressableWidgetMixin {
         int y = self.getY();
         int width = self.getWidth();
         int height = self.getHeight();
-        boolean highlighted = self.isHovered() || self.isFocused();
+        // Geometric, same-frame hover test. ClickableWidget.isHovered() is refreshed by
+        // screen mouse events and can lag by a tick; the render coordinates cannot. This
+        // also means leaving the button clears the highlight on the exact exit frame.
+        boolean highlighted = self.isMouseOver(mouseX, mouseY) || self.isFocused();
         boolean enabled = self.active;
-        float pulse = 0.72F + 0.28F * (float) Math.sin(Util.getMeasuringTimeMs() / 320.0D);
 
         int fill;
         if (!enabled) {
@@ -67,7 +73,7 @@ public abstract class PressableWidgetMixin {
         RenderUtils.roundedRect(context, x, y, width, height, 4.5F, fill);
         RenderUtils.roundedBorder(context, x, y, width, height, 4.5F, 1.0F,
                 enabled && highlighted
-                        ? ColorUtils.rgba(ColorUtils.CYAN, Math.round(150.0F * pulse))
+                        ? ColorUtils.rgba(ColorUtils.CYAN, 160)
                         : ColorUtils.rgba(0xFFFFFF, enabled ? 26 : 14));
 
         if (enabled && highlighted) {

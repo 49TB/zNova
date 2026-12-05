@@ -1,14 +1,18 @@
 package dev.znova.mixin;
 
+import dev.znova.ZNovaClient;
+import dev.znova.gui.ClickGuiScreen;
 import dev.znova.util.Brand;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.input.KeyInput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Replaces the title screen's rotating panorama with the zNova backdrop.
@@ -28,6 +32,24 @@ public abstract class ScreenMixin {
         if (MinecraftClient.getInstance().currentScreen instanceof TitleScreen) {
             Brand.backdrop(context, 1.0F);
             ci.cancel();
+        }
+    }
+
+    /**
+     * Key bindings are not polled while a screen is open, so the ClickGUI hotkey has to be
+     * caught here to work from the main menu. The same configurable bind is read as the
+     * in-game keybinding path.
+     */
+    @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
+    private void znova$openClickGuiFromTitle(KeyInput input, CallbackInfoReturnable<Boolean> cir) {
+        if (!(((Object) this) instanceof TitleScreen title)) {
+            return;
+        }
+        if (ZNovaClient.isClickGuiKey(input.getKeycode())) {
+            MinecraftClient.getInstance().setScreen(new ClickGuiScreen()
+                    .returnTo(title)
+                    .ignoreToggleUntilRelease(input.getKeycode()));
+            cir.setReturnValue(true);
         }
     }
 }

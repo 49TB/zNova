@@ -15,24 +15,31 @@ used across the UI: the startup screen, the home screen header and the HUD water
   as the rest of the client. The zNova mark is centred above the action buttons
   (Singleplayer, Multiplayer, Realms, Options, Quit), which keep their vanilla widgets,
   input, focus and narration and only get the rounded glass styling, and
-  `zNova Client v2.2` is shown in the bottom corner.
+  `zNova Client v2.2` is shown in the bottom corner. A `zNova Mods` button in the top-right
+  corner opens the ClickGUI directly, and the ClickGUI keybind does the same from the
+  title screen; no world is required.
 - **Startup screen** — `SplashOverlayMixin` paints a deep gradient with a faint grid, the
   centred zNova logo and a rounded, anti-aliased progress bar whose fill eases towards the
   real loader value instead of stepping.
 - **ClickGUI (`Right Shift`)** — centered, rounded, dark-translucent modal with a glowing
-  cyan rim. Header holds the wordmark, a search field and a `HUD` button. The sidebar lists
-  Performance / Visual / Utility / Information with counts in their own right-aligned column,
-  so a long category name can never collide with its number. The content area shows one
-  smoothly scrolling grid of module cards with category icons, name, description, keybind
-  badge and an animated toggle switch.
+  cyan rim. It opens over the title screen as well as in game; when opened from the title it
+  paints the same branded backdrop behind its dim layer, while in game the world stays visible
+  through the dim. Header holds the wordmark, a
+  search field and a `HUD` button (disabled on the title screen, where there is no world to
+  edit). The sidebar lists Performance / Visual / Utility / Information with counts in their
+  own right-aligned column, so a long category name can never collide with its number. The
+  content area shows one smoothly scrolling grid of module cards with category icons, name,
+  description, keybind badge, a settings gear and an animated toggle switch. **Left-click a
+  card** to toggle its module; **right-click a card** (or click its gear) to open settings.
 - **Scrollable grid** — the whole content area below the category heading is a single
   scrollable viewport. The mouse wheel eases the offset instead of jumping, a strict scissor
   keeps cards from painting over the header or footer, and a slim scrollbar appears in the
   right gutter only when the list is taller than the viewport. Switching category or editing
   the search query glides the offset back to the top; pagination is gone.
-- **Settings layer** — clicking a card (or its switch-free area) slides the content area to
-  a settings view with a back button, the universal keybind chip and every module setting:
-  pill toggles, draggable sliders, mode chips and four-channel RGBA colour pickers.
+- **Settings layer** — right-clicking a card or clicking its gear slides the content area
+  to a settings view with a back button, the universal keybind chip and every module
+  setting: pill toggles, draggable sliders, mode chips and four-channel RGBA colour pickers.
+  Left-clicking a card never opens settings, so rapid module toggling stays a single click.
 - **HUD editor** — `HUD` in the header (or edit `config/znova.json`) opens the layout screen.
   Every HUD element, including the ArrayList, is drawn at its real position (switched-off
   ones as grey ghosts), can be dragged, and snaps to the screen edges, the centre line and
@@ -43,21 +50,40 @@ used across the UI: the startup screen, the home screen header and the HUD water
 
 ## Rendering
 
-All UI geometry goes through `RenderUtils`, which rasterises rounded rectangles from their
-exact shape instead of snapping to whole pixels:
+Rounded UI geometry on the two menu surfaces — the title screen and the ClickGUI — is
+drawn by a custom GLSL signed-distance-field shader (`assets/znova/shaders/core/
+sdf_rounded_rect.vsh` / `.fsh`). Each shape is submitted as one quad through a custom
+`RenderPipeline` (`SdfRenderer`), and the fragment shader evaluates the exact rounded-box
+distance in float coordinates, then uses `fwidth`/`smoothstep` for a one-pixel analytic
+coverage ramp. The quad is expanded by 1.5 px so the feather also shades pixel centres just
+outside the silhouette; without that, the outer half of the ramp would be clipped by the
+quad and the edge would fall back to a hard pixel boundary. There are no integer-snapped
+`fill()` rectangles, stepped corner loops or vanilla button plates on the action rows or
+any ClickGUI control: cards, buttons, borders, chips, toggle tracks, glows and gradient
+slider pills all get sub-pixel edges at every GUI scale. The small language/accessibility
+icon buttons are the only exception; they are 20×20 icon sprites rather than rounded
+action plates and keep their vanilla icon renderer. Borders are the same SDF evaluated as
+a ring (`abs(d - inset) - thickness`) instead of a second scaled rectangle, so their
+thickness stays constant around every arc.
 
-- each rounded corner is cut into horizontal bands, and every band is emitted on a
-  quarter-pixel grid with an alpha equal to its real coverage — so arcs, toggle tracks,
-  chips and borders have no stair steps at any GUI scale;
-- the straight middle of a rectangle is emitted as one block, keeping the extra fills of
-  anti-aliasing limited to the corners;
-- outlines are drawn as the difference between the outer shape and an inset copy, which
-  keeps border thickness constant around the arcs;
-- sliders use an anti-aliased gradient pill with a circular knob.
+The SDF data travels in the existing GUI vertex format: `UV0` carries the quad-local
+position, `UV1` the unscaled pixel size, `UV2` the corner radius and border thickness, and
+`Color` the tint. This keeps the renderer to one pipeline, one texture-less draw state and
+no per-shape uniforms; the pipeline declares only the engine's standard `DynamicTransforms`
+and `Projection` uniform buffers. Scissor state is mirrored from `DrawContext.enableScissor`
+/ `disableScissor` by `DrawContextMixin` and forwarded as the `ScreenRect` scissor area, so
+SDF geometry is clipped exactly like vanilla geometry, including nested and disjoint
+scissors.
 
-This is a CPU coverage rasteriser on top of the vanilla `DrawContext`/`GuiRenderState`
-pipeline: it needs no custom GLSL program, framebuffer or MSAA setting, and it composes
-correctly with the HUD and the splash overlay.
+Outside those screens (the splash overlay and the in-game HUD), `RenderUtils` keeps its
+CPU coverage rasteriser: each rounded corner is cut into horizontal bands on a quarter-pixel
+grid with alpha equal to real coverage. That path is used by those surfaces regardless of
+the SDF pass and needs no shader, framebuffer or MSAA setting.
+
+Main-menu button hover is sampled from the live cursor through `isMouseOver(mouseX, mouseY)`
+on every render frame and applied immediately — no tick timer, no sine pulse and no
+one-frame trailing glow. Toggle switches animate their knob and fill when their state
+changes, so a left-click still gives visible feedback.
 
 The zNova mark (`assets/znova/textures/logo.png`, the trimmed transparent PNG) is
 registered as a raw texture whose `GlSampler` uses `FilterMode.LINEAR` for both
@@ -184,16 +210,21 @@ src/main/java/dev/znova/
   gui/ClickGuiScreen.java        Lunar-style modal, scrolling grid, settings layer
   gui/HudEditorScreen.java       drag-and-drop HUD editor with snapping
   mixin/SplashOverlayMixin.java  branded startup screen with eased progress
-  mixin/ScreenMixin.java         replaces the title-screen panorama with the backdrop
-  mixin/TitleScreenMixin.java    logo header, tagline and version footer
-  mixin/PressableWidgetMixin.java  rounded, glowing main-menu buttons
+  mixin/ScreenInvoker.java       invokes Screen.addDrawableChild for the title button
+  mixin/ScreenMixin.java         title backdrop and ClickGUI keybind on the title screen
+  mixin/TitleScreenMixin.java    logo header, tagline, version footer, zNova Mods button
+  mixin/PressableWidgetMixin.java  instant-hover, SDF-styled main-menu buttons
+  mixin/DrawContextMixin.java    mirrors the scissor stack for SDF draws
+  mixin/DrawContextAccessor.java  exposes the GuiRenderState for custom elements
   mixin/LogoDrawerMixin.java     suppresses the vanilla Minecraft wordmark
   mixin/InGameHudMixin.java      hides the vanilla crosshair
   mixin/MouseMixin.java          raw mouse presses for the CPS tracker
   module/                        Category, Module, ModuleManager
   module/setting/                boolean, slider, mode, colour, text settings
   module/modules/                all modules
-  util/RenderUtils.java          anti-aliased 2D rasteriser and drawing helpers
+  util/RenderUtils.java          SDF on menus, CPU coverage rasteriser elsewhere
+  util/SdfRenderer.java          SDF render pipeline, quad element and scissor bounds
+  util/ScissorProvider.java      accessor contract for the mirrored scissor rect
   util/Logo.java                 linear-filtered logo texture and shared drawing
   util/Brand.java                shared backdrop, tagline and footer text
   util/ClickTracker.java         one-second raw click timestamp queues

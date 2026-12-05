@@ -73,13 +73,26 @@ public final class ZNovaClient implements ClientModInitializer {
     }
 
     private static void toggleClickGui(MinecraftClient client) {
-        if (client.currentScreen instanceof ClickGuiScreen) {
-            client.setScreen(null);
+        if (client.currentScreen instanceof ClickGuiScreen gui) {
+            gui.closeToReturn();
             return;
         }
         if (client.currentScreen == null) {
-            client.setScreen(new ClickGuiScreen());
+            int key = instance == null || instance.clickGuiKey == null
+                    ? -1 : KeyBindingHelper.getBoundKeyOf(instance.clickGuiKey).getCode();
+            client.setScreen(new ClickGuiScreen().ignoreToggleUntilRelease(key));
         }
+    }
+
+    /**
+     * Whether {@code keyCode} is the configured ClickGUI key. Screens do not poll vanilla
+     * key bindings, so the main-menu screen mixin reads the same binding this way.
+     */
+    public static boolean isClickGuiKey(int keyCode) {
+        if (instance == null || instance.clickGuiKey == null) {
+            return false;
+        }
+        return KeyBindingHelper.getBoundKeyOf(instance.clickGuiKey).getCode() == keyCode;
     }
 
     public static ZNovaClient getInstance() {
