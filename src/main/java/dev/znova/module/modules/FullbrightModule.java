@@ -26,7 +26,7 @@ public final class FullbrightModule extends Module {
     private double previousGamma = -1.0D;
 
     public FullbrightModule() {
-        super("Fullbright", Category.RENDER, "Keeps the world fully lit with client-side Night Vision and a gamma slider.");
+        super("Fullbright", Category.VISUAL, "Keeps the world fully lit with client-side Night Vision and a gamma slider.");
     }
 
     @Override

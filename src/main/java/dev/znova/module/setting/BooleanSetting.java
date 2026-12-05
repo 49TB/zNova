@@ -1,5 +1,9 @@
 package dev.znova.module.setting;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import dev.znova.config.ConfigManager;
+
 /** An on/off switch rendered as a neon pill in the ClickGUI. */
 public final class BooleanSetting extends Setting {
     private final boolean defaultValue;
@@ -16,19 +20,35 @@ public final class BooleanSetting extends Setting {
     }
 
     public void setValue(boolean value) {
+        if (this.value == value) {
+            return;
+        }
         this.value = value;
+        ConfigManager.save();
     }
 
     public void toggle() {
-        this.value = !this.value;
+        setValue(!this.value);
     }
 
     public void reset() {
-        this.value = this.defaultValue;
+        setValue(this.defaultValue);
     }
 
     @Override
     public String getDisplayValue() {
         return this.value ? "ON" : "OFF";
+    }
+
+    @Override
+    public JsonElement toJson() {
+        return new JsonPrimitive(this.value);
+    }
+
+    @Override
+    public void fromJson(JsonElement element) {
+        if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isBoolean()) {
+            setValue(element.getAsBoolean());
+        }
     }
 }

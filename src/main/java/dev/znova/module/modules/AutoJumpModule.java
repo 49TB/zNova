@@ -13,7 +13,7 @@ public final class AutoJumpModule extends Module {
     private boolean holdingJump;
 
     public AutoJumpModule() {
-        super("AutoJump", Category.QOL, "Holds the jump key for you while no screen is open.");
+        super("AutoJump", Category.UTILITY, "Holds the jump key for you while no screen is open.");
     }
 
     @Override

@@ -2,17 +2,20 @@ package dev.znova.module;
 
 import dev.znova.util.ColorUtils;
 
-/** ClickGUI categories, in panel order. */
+/** ClickGUI categories, in sidebar order. */
 public enum Category {
-    MISC("Misc", ColorUtils.VIOLET),
-    RENDER("Render", ColorUtils.CYAN),
-    QOL("QoL", 0x7CFFB2);
+    PERFORMANCE("Performance", "P", ColorUtils.rgba(0x7CFFB2, 255)),
+    VISUAL("Visual", "V", ColorUtils.rgba(ColorUtils.CYAN, 255)),
+    UTILITY("Utility", "U", ColorUtils.rgba(ColorUtils.VIOLET, 255)),
+    INFORMATION("Information", "I", ColorUtils.rgba(0xFFB86B, 255));
 
     private final String displayName;
+    private final String icon;
     private final int accentColor;
 
-    Category(String displayName, int accentColor) {
+    Category(String displayName, String icon, int accentColor) {
         this.displayName = displayName;
+        this.icon = icon;
         this.accentColor = accentColor;
     }
 
@@ -20,7 +23,12 @@ public enum Category {
         return this.displayName;
     }
 
-    /** Accent colour as 0xRRGGBB (no alpha). */
+    /** Single glyph used on the sidebar tabs and module cards. */
+    public String getIcon() {
+        return this.icon;
+    }
+
+    /** Accent colour as full ARGB. */
     public int getAccentColor() {
         return this.accentColor;
     }

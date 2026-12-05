@@ -19,7 +19,7 @@ public final class AutoWalkModule extends Module {
     private boolean holdingSprint;
 
     public AutoWalkModule() {
-        super("AutoWalk", Category.QOL, "Holds the forward key for you while no screen is open.");
+        super("AutoWalk", Category.UTILITY, "Holds the forward key for you while no screen is open.");
     }
 
     @Override

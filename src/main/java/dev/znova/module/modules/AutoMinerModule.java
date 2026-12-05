@@ -21,7 +21,7 @@ public final class AutoMinerModule extends Module {
     private boolean holdingAttack;
 
     public AutoMinerModule() {
-        super("AutoMiner", Category.QOL, "Holds attack while a pickaxe is in your main hand and no screen is open.");
+        super("AutoMiner", Category.UTILITY, "Holds attack while a pickaxe is in your main hand and no screen is open.");
     }
 
     @Override

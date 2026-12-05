@@ -1,61 +1,96 @@
 # zNova
 
-A client-side Fabric QoL and visual utility mod for **Minecraft 1.21.11** with a neon
-startup screen, a glassmorphism ClickGUI with per-module settings and keybinds, a HUD array
-list and a small set of clean utility modules.
+A client-side Fabric QoL and visual utility mod for **Minecraft 1.21.11**, built around a
+crisp, modern client menu: a centered glass window with search, category sidebar, module
+cards and per-module settings, plus a drag-and-drop HUD editor.
 
-> **Disclaimer:** zNova is a quality-of-life and visual utility mod, strictly intended for
-> singleplayer and quality-of-life enhancement. It is **not** a cheat client: it contains
-> no movement, reach, combat or anticheat-bypass automation.
+> **Disclaimer:** zNova is a quality-of-life and visual utility mod, intended for
+> singleplayer and quality-of-life use. It is **not** a cheat client: there is no combat,
+> reach or movement automation aimed at other players.
 
-## Features
+## UI
 
-| Feature | Description |
-| --- | --- |
-| Custom splash | `#0A0A0F` backdrop, animated cyan/violet loading bar driven by the real resource-reload progress |
-| ClickGUI (`Right Shift`) | Blurred dark glass, three compact draggable panels (Misc / Render / QoL) that resize to the window and remember their positions |
-| Inline settings | Right-click any module for a dropdown card with its keybind and module-specific settings |
-| Universal keybinds | Every module can be bound to a key from its settings card; `ESC` / `DELETE` clears the bind |
-| Watermark (Render, on by default) | Top-left badge with the client name, optional live FPS and optional coordinates |
-| ArrayList (Render) | Top-right (or bottom-right) list of enabled modules, sorted by width, with slide-in/fade and cyan accent bars |
-| Fullbright (Render) | Client-side Night Vision plus a draggable brightness (gamma) slider |
-| AutoMiner (QoL) | Holds the attack key while a pickaxe is in the main hand, optionally only when the crosshair is on a block |
-| AutoWalk (QoL) | Holds the forward key, optionally sprinting as well |
-| AutoJump (QoL) | Holds the jump key while no screen is open |
+- **ClickGUI (`Right Shift`)** — centered, rounded, dark-translucent modal with a glowing
+  cyan rim. Header holds the wordmark, a search field and a `HUD` button. The sidebar lists
+  Performance / Visual / Utility / Information with counts. The content area shows pageable
+  module cards with category icons, name, description, keybind badge and an animated toggle
+  switch.
+- **Settings layer** — clicking a card (or its switch-free area) slides the content area to
+  a settings view with a back button, the universal keybind chip and every module setting:
+  pill toggles, draggable sliders, mode chips and four-channel RGBA colour pickers.
+- **HUD editor** — `HUD` in the header (or edit `config/znova.json`) opens the layout screen.
+  Every HUD element, including the ArrayList, is drawn at its real position (switched-off
+  ones as grey ghosts), can be dragged, and snaps to the screen edges, the centre line and
+  the edges of other elements, with cyan guide lines. Clicking an element opens a style bar
+  that toggles its label and background and jumps to its full label-text and colour
+  settings; right-clicking any element switches it on or off. `Reset` restores the tidy default column, `Done`/`Escape` returns
+  to the game.
 
-## Module settings
+## Modules (27)
 
-- **Fullbright** — `Brightness` slider (`10%`–`100%`, drives the vanilla gamma option in
-  real time and restores the previous value on disable).
-- **Watermark** — `Show FPS`, `Show Coordinates`.
-- **ArrayList** — `Show Keybinds`, `Position` (`Top-Right` / `Bottom-Right`).
-- **AutoMiner** — `Only When Looking At Block`.
-- **AutoWalk** — `Sprint` (also holds the sprint key while walking).
-- **AutoJump** — no extra settings.
-- **Every module** — `Keybind` (click the chip, press a key; `ESC` or `DELETE` unbinds;
-  pressing the bound key in-game toggles the module).
+**Information (14)** — Watermark, ArrayList, FPS, CPS, Coordinates, Keystrokes, Armor
+Status, Ping, Speed, Time, Direction, Memory, Entity Count, Player Status.
 
-## Rendering notes
+**Visual (4)** — Fullbright (Night Vision + gamma slider), Zoom (smooth FOV with
+magnification), Custom Crosshair (cross/dot styles, distance-based RGBA colouring, hides the
+vanilla crosshair through `InGameHudMixin`), Glint Refinement (glint speed and strength).
 
-All shapes are drawn through `RenderUtils`, which rasterises rounded corners and 1px
-borders at half-pixel precision by scaling the JOML matrix by `0.5`, so outlines stay razor
-sharp at every GUI scale instead of stair-stepping.
+**Utility (4)** — AutoMiner, AutoWalk (Sprint toggle), AutoJump, AutoSprint.
 
-## 1.21.11 port notes
+**Performance (5)** — Entity Distance, Particles, View Distance, Simulation Distance and
+Biome Blend. Each drives a vanilla option and restores the player's own value on disable or
+disconnect.
 
-Minecraft 1.21.9+ reworked GUI and HUD rendering, so this is not a pure version bump:
+Every module has a universal keybind (click the chip, press a key; `ESC`/`DELETE` clears).
+The top search bar filters globally across all four categories.
 
-- `DrawContext.getMatrices()` is a JOML `Matrix3x2fStack`
-  (`pushMatrix` / `popMatrix` / `translate(x, y)` / `scale(x, y)`).
-- Screens receive input through `Click` and `KeyInput` records.
-- `HudRenderCallback` is deprecated and limited; HUD modules are attached with
-  `HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, ...)`.
-- `KeyBinding` requires a `KeyBinding.Category`.
-- The lightmap is GPU-side, so Fullbright uses Night Vision instead of blending lightmap
-  pixels, and the brightness slider drives the vanilla gamma option (vanilla clamps gamma
-  to `0.0 .. 1.0`, hence the percentage range).
-- `PickaxeItem` no longer exists; AutoMiner tests `ItemStack#isIn(ItemTags.PICKAXES)`.
-- The splash screen opens a new GUI root layer so it draws above the vanilla overlay.
+## HUD styling
+
+Every HUD element extends `HudModule`, which provides five shared settings — `Background`,
+`BG Color`, `Text Color`, `Label` and `Label Text` (typed inline; empty means the module
+name) — plus a position in `HudLayout`. Colours are ARGB and edited as R/G/B/A sliders in
+the settings layer. Positions, colours, labels and enabled states are all persisted.
+
+## Config
+
+`config/znova.json` stores, per module, its `enabled` flag, `keybind` (raw GLFW code, `-1`
+for unbound) and every setting, plus a `hud` object with each element's `x`/`y`.
+
+```json
+{
+  "format": 2,
+  "modules": {
+    "Zoom": { "enabled": true, "keybind": 90, "settings": { "Magnification": 4.0 } }
+  },
+  "hud": {
+    "FPS": { "x": 6.0, "y": 6.0 },
+    "Coordinates": { "x": 6.0, "y": 25.0 }
+  }
+}
+```
+
+Writes happen on toggles, setting changes, keybinds, HUD drags and GUI teardown, with slider
+drags coalesced to one write per tick. `ClientLifecycleEvents.CLIENT_STOPPING` adds a final
+save. Missing values keep their defaults and invalid entries are logged and skipped
+individually, so old or hand-edited files can never crash the client. The old `panels`
+section from the previous multi-column GUI is ignored.
+
+## Not implemented in this revision
+
+The requested deep-render modules are still absent: 360° Freelook (camera mixin), 3D
+Waypoints with beacon beams and distance labels (world render pass), 3D item physics,
+per-entity hit-colour overlays and real entity culling hooks. Each needs render-pipeline or
+camera internals that could not be verified without a 1.21.11 build environment, so they are
+documented rather than guessed at. This is why the module count is 27 rather than 40+.
+
+Three requested features are delivered in a reduced form:
+
+- Custom Crosshair has styles, size, gap and distance-based RGBA colours, but not a
+  per-pixel drawing canvas.
+- Glint Refinement covers speed and strength (both real game options); the glint colour
+  itself is baked into the item render pipeline.
+- The performance modules (Entity Distance, View Distance, Simulation Distance, Biome Blend,
+  Particles) drive verified vanilla options rather than a custom entity-culling pass.
 
 ## Build
 
@@ -63,34 +98,27 @@ Requires **JDK 21+** (compiles with `options.release = 21`, so JDK 25 works), Gr
 1.21.11 Yarn mappings.
 
 ```bash
-# If you do not have a Gradle wrapper yet
-gradle wrapper
-
-# Build the mod
-./gradlew build
-# Windows: gradlew.bat build
+gradle wrapper     # once, if you have no wrapper
+./gradlew build    # Windows: gradlew.bat build
 ```
 
-The jar lands in `build/libs/znova-1.2.0.jar`. Drop it into `.minecraft/mods` together with
-**Fabric Loader 0.20+** and **Fabric API 0.141.6+1.21.11**.
+Jar: `build/libs/znova-2.0.0.jar`. Requires Fabric Loader 0.20+ and Fabric API
+0.141.6+1.21.11.
 
 ## Source layout
 
 ```
 src/main/java/dev/znova/
-  ZNovaClient.java                     client entrypoint, keybind, tick + HUD wiring
-  mixin/SplashOverlayMixin.java        futuristic startup screen
-  module/Module.java                   module base class: settings, keybind, lifecycle
-  module/ModuleManager.java            registry, keybind dispatch, HUD fan-out
-  module/Category.java                 Misc / Render / QoL
-  module/setting/*.java                Boolean, slider and mode settings
-  module/modules/*.java                Watermark, ArrayList, Fullbright, AutoMiner, AutoWalk, AutoJump
-  gui/ClickGuiScreen.java              Right Shift ClickGUI + keybind capture
-  gui/PanelLayout.java                 saved panel positions (config/znova-panels.json)
-  gui/widget/CategoryPanel.java        draggable glass panel
-  gui/widget/ModuleButton.java         module row + inline settings card
-  util/RenderUtils.java                crisp rounded shapes, glow, gradients, typography
-  util/ColorUtils.java                 palette + ARGB math
-  util/Animation.java                  frame-rate independent easing
-  util/KeyNames.java                   GLFW key code display names
+  ZNovaClient.java               entrypoint, keybind, tick, HUD registration
+  config/ConfigManager.java      znova.json persistence
+  hud/HudModule.java             draggable HUD base (background, label, colours)
+  hud/HudLayout.java             HUD positions + default placement
+  gui/ClickGuiScreen.java        Lunar-style modal, search, cards, settings layer
+  gui/HudEditorScreen.java       drag-and-drop HUD editor with snapping
+  mixin/SplashOverlayMixin.java  futuristic startup screen
+  mixin/InGameHudMixin.java      hides the vanilla crosshair
+  module/                        Category, Module, ModuleManager
+  module/setting/                boolean, slider, mode, colour settings
+  module/modules/                all modules
+  util/                          RenderUtils, ColorUtils, Animation, KeyNames
 ```

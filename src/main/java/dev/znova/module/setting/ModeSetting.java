@@ -1,5 +1,9 @@
 package dev.znova.module.setting;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import dev.znova.config.ConfigManager;
+
 import java.util.List;
 
 /** A settings entry that cycles through a fixed list of named modes. */
@@ -31,23 +35,43 @@ public final class ModeSetting extends Setting {
     }
 
     public void cycle() {
-        this.index = (this.index + 1) % this.modes.size();
+        setIndex(this.index + 1);
     }
 
     public void cycleBack() {
-        this.index = Math.floorMod(this.index - 1, this.modes.size());
+        setIndex(this.index - 1);
     }
 
     public void setIndex(int index) {
-        this.index = Math.floorMod(index, this.modes.size());
+        int next = Math.floorMod(index, this.modes.size());
+        if (this.index == next) {
+            return;
+        }
+        this.index = next;
+        ConfigManager.save();
     }
 
     public void reset() {
-        this.index = this.defaultValue;
+        setIndex(this.defaultValue);
     }
 
     @Override
     public String getDisplayValue() {
         return getValue();
+    }
+
+    @Override
+    public JsonElement toJson() {
+        return new JsonPrimitive(getValue());
+    }
+
+    @Override
+    public void fromJson(JsonElement element) {
+        if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+            int index = this.modes.indexOf(element.getAsString());
+            if (index >= 0) {
+                setIndex(index);
+            }
+        }
     }
 }

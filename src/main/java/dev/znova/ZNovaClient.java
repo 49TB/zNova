@@ -1,8 +1,11 @@
 package dev.znova;
 
+import dev.znova.config.ConfigManager;
 import dev.znova.gui.ClickGuiScreen;
+import dev.znova.hud.HudLayout;
 import dev.znova.module.ModuleManager;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -20,7 +23,7 @@ import org.slf4j.LoggerFactory;
 public final class ZNovaClient implements ClientModInitializer {
     public static final String MOD_ID = "znova";
     public static final String NAME = "zNova";
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "2.0.0";
     public static final Logger LOGGER = LoggerFactory.getLogger(NAME);
 
     private static ZNovaClient instance;
@@ -32,6 +35,11 @@ public final class ZNovaClient implements ClientModInitializer {
     public void onInitializeClient() {
         instance = this;
         this.moduleManager = new ModuleManager();
+        // Restore saved modules, settings, keybinds and HUD positions right after the
+        // registry (with all defaults) exists.
+        ConfigManager.load(this.moduleManager);
+        // Give any HUD element without a saved position a tidy default spot.
+        HudLayout.ensureDefaults(this.moduleManager.getModules());
 
         this.clickGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.znova.clickgui",
@@ -50,6 +58,7 @@ public final class ZNovaClient implements ClientModInitializer {
             }
             this.moduleManager.handleKeybinds(client);
             this.moduleManager.onTick();
+            ConfigManager.flush();
         });
 
         // Rendered just before chat, inheriting vanilla's hide-gui render condition.
@@ -58,6 +67,7 @@ public final class ZNovaClient implements ClientModInitializer {
                 (context, tickCounter) -> this.moduleManager.onRenderHud(context));
 
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> this.moduleManager.onDisconnect());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> ConfigManager.save());
 
         LOGGER.info("{} v{} initialised with {} modules", NAME, VERSION, this.moduleManager.getModules().size());
     }

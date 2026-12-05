@@ -1,5 +1,8 @@
 package dev.znova.module.setting;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import dev.znova.config.ConfigManager;
 import net.minecraft.util.math.MathHelper;
 
 import java.util.Locale;
@@ -8,7 +11,9 @@ import java.util.Locale;
  * A continuous value edited with a draggable horizontal slider.
  * <p>
  * Values are stored as floats and exposed either as a percentage ({@code 10% .. 100%})
- * or as a fixed-point number with two decimals.
+ * or as a fixed-point number with two decimals. Changes request a coalesced save, so a
+ * whole drag writes the config at most once per tick; the GUI also forces a save when the
+ * slider is released.
  */
 public final class SliderSetting extends Setting {
     private final float min;
@@ -45,7 +50,11 @@ public final class SliderSetting extends Setting {
             clamped = this.min + Math.round((clamped - this.min) / this.step) * this.step;
             clamped = MathHelper.clamp(clamped, this.min, this.max);
         }
+        if (this.value == clamped) {
+            return;
+        }
         this.value = clamped;
+        ConfigManager.requestSave();
     }
 
     public float getMin() {
@@ -70,7 +79,7 @@ public final class SliderSetting extends Setting {
     }
 
     public void reset() {
-        this.value = this.defaultValue;
+        setValue(this.defaultValue);
     }
 
     @Override
@@ -79,5 +88,17 @@ public final class SliderSetting extends Setting {
             return Math.round(this.value * 100.0F) + "%";
         }
         return String.format(Locale.ROOT, "%.2f", this.value);
+    }
+
+    @Override
+    public JsonElement toJson() {
+        return new JsonPrimitive(this.value);
+    }
+
+    @Override
+    public void fromJson(JsonElement element) {
+        if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isNumber()) {
+            setValue(element.getAsFloat());
+        }
     }
 }

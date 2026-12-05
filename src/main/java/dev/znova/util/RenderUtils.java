@@ -62,6 +62,22 @@ public final class RenderUtils {
         context.getMatrices().popMatrix();
     }
 
+    /** Truncates text with a trailing {@code ..} so it fits inside {@code maxWidth}. */
+    public static String fit(TextRenderer textRenderer, String value, float maxWidth) {
+        if (textRenderer.getWidth(value) <= maxWidth) {
+            return value;
+        }
+        String ellipsis = "..";
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            if (textRenderer.getWidth(builder.toString() + value.charAt(i) + ellipsis) > maxWidth) {
+                break;
+            }
+            builder.append(value.charAt(i));
+        }
+        return builder.toString() + ellipsis;
+    }
+
     /** Width of {@code value} when drawn with extra letter spacing. */
     public static int spacedWidth(TextRenderer textRenderer, String value, int spacing) {
         if (value.isEmpty()) {

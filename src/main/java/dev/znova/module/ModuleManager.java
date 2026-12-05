@@ -3,9 +3,19 @@ package dev.znova.module;
 import dev.znova.module.modules.ArrayListModule;
 import dev.znova.module.modules.AutoJumpModule;
 import dev.znova.module.modules.AutoMinerModule;
+import dev.znova.module.modules.AutoSprintModule;
 import dev.znova.module.modules.AutoWalkModule;
+import dev.znova.module.modules.BiomeBlendModule;
+import dev.znova.module.modules.CrosshairModule;
+import dev.znova.module.modules.GlintSpeedModule;
+import dev.znova.module.modules.SimulationDistanceModule;
+import dev.znova.module.modules.ViewDistanceModule;
+import dev.znova.module.modules.EntityDistanceModule;
 import dev.znova.module.modules.FullbrightModule;
+import dev.znova.module.modules.InfoHudModules;
+import dev.znova.module.modules.ParticlesModule;
 import dev.znova.module.modules.WatermarkModule;
+import dev.znova.module.modules.ZoomModule;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.util.InputUtil;
@@ -26,12 +36,41 @@ public final class ModuleManager {
         for (Category category : Category.values()) {
             this.byCategory.put(category, new ArrayList<>());
         }
+
+        // Information
         register(new WatermarkModule());
         register(new ArrayListModule());
+        register(new InfoHudModules.Fps());
+        register(new InfoHudModules.Cps());
+        register(new InfoHudModules.Coordinates());
+        register(new InfoHudModules.Keystrokes());
+        register(new InfoHudModules.Armor());
+        register(new InfoHudModules.Ping());
+        register(new InfoHudModules.Speed());
+        register(new InfoHudModules.Time());
+        register(new InfoHudModules.DirectionDisplay());
+        register(new InfoHudModules.Memory());
+        register(new InfoHudModules.Entities());
+        register(new InfoHudModules.Status());
+
+        // Visual
         register(new FullbrightModule());
+        register(new ZoomModule());
+        register(new CrosshairModule());
+        register(new GlintSpeedModule());
+
+        // Utility
         register(new AutoMinerModule());
         register(new AutoWalkModule());
         register(new AutoJumpModule());
+        register(new AutoSprintModule());
+
+        // Performance
+        register(new EntityDistanceModule());
+        register(new ParticlesModule());
+        register(new ViewDistanceModule());
+        register(new SimulationDistanceModule());
+        register(new BiomeBlendModule());
     }
 
     private void register(Module module) {
@@ -95,6 +134,9 @@ public final class ModuleManager {
     }
 
     public void onRenderHud(DrawContext context) {
+        // Lazy default placement: guarantees every HUD element has a position before it is
+        // drawn, even if the client was not ready when the config was loaded.
+        dev.znova.hud.HudLayout.ensureDefaults(this.modules);
         for (Module module : this.modules) {
             if (module.isEnabled()) {
                 module.onRenderHud(context);

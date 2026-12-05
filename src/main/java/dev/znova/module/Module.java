@@ -1,11 +1,10 @@
 package dev.znova.module;
 
+import dev.znova.config.ConfigManager;
 import dev.znova.module.setting.Setting;
 import dev.znova.util.KeyNames;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import org.lwjgl.glfw.GLFW;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -81,6 +80,7 @@ public abstract class Module {
         } else {
             onDisable();
         }
+        ConfigManager.save();
     }
 
     /* --------------------------------------------------------------- keybind */
@@ -90,7 +90,11 @@ public abstract class Module {
     }
 
     public void setKeybind(int keybind) {
+        if (this.keybind == keybind) {
+            return;
+        }
         this.keybind = keybind;
+        ConfigManager.save();
     }
 
     public String getKeybindName() {
@@ -112,11 +116,6 @@ public abstract class Module {
 
     public void setBoundKeyDown(boolean down) {
         this.boundKeyDown = down;
-    }
-
-    /** @return the key code used by GLFW for the bound key, or {@code GLFW_KEY_UNKNOWN} */
-    public int getRawKeybind() {
-        return this.keybind == KeyNames.NONE ? GLFW.GLFW_KEY_UNKNOWN : this.keybind;
     }
 
     /* -------------------------------------------------------------- lifecycle */
