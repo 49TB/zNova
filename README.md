@@ -2,7 +2,8 @@
 
 A client-side Fabric QoL and visual utility mod for **Minecraft 1.21.11**, built around a
 crisp, modern client menu: a centered glass window with search, category sidebar, module
-cards and per-module settings, plus a drag-and-drop HUD editor.
+cards and per-module settings, plus a drag-and-drop HUD editor. The custom zNova mark is
+used across the UI: the startup screen, the home screen header and the HUD watermark.
 
 > **Disclaimer:** zNova is a quality-of-life and visual utility mod, intended for
 > singleplayer and quality-of-life use. It is **not** a cheat client: there is no combat,
@@ -10,6 +11,14 @@ cards and per-module settings, plus a drag-and-drop HUD editor.
 
 ## UI
 
+- **Home screen** — the vanilla panorama is replaced with the same deep, gridded backdrop
+  as the rest of the client. The zNova mark is centred above the action buttons
+  (Singleplayer, Multiplayer, Realms, Options, Quit), which keep their vanilla widgets,
+  input, focus and narration and only get the rounded glass styling, and
+  `zNova Client v2.2` is shown in the bottom corner.
+- **Startup screen** — `SplashOverlayMixin` paints a deep gradient with a faint grid, the
+  centred zNova logo and a rounded, anti-aliased progress bar whose fill eases towards the
+  real loader value instead of stepping.
 - **ClickGUI (`Right Shift`)** — centered, rounded, dark-translucent modal with a glowing
   cyan rim. Header holds the wordmark, a search field and a `HUD` button. The sidebar lists
   Performance / Visual / Utility / Information with counts in their own right-aligned column,
@@ -50,6 +59,12 @@ This is a CPU coverage rasteriser on top of the vanilla `DrawContext`/`GuiRender
 pipeline: it needs no custom GLSL program, framebuffer or MSAA setting, and it composes
 correctly with the HUD and the splash overlay.
 
+The zNova mark (`assets/znova/textures/logo.png`, the trimmed transparent PNG) is
+registered as a raw texture whose `GlSampler` uses `FilterMode.LINEAR` for both
+minification and magnification, so it never shows nearest-neighbour stair steps at any GUI
+scale. `Logo` draws it through the GUI pipeline; the watermark, home screen and startup
+screen all reuse the same texture and helper.
+
 ## Modules (27)
 
 **Information (14)** — Watermark, ArrayList, FPS, CPS, Coordinates, Keystrokes, Armor
@@ -86,8 +101,15 @@ sit flush with its left and right edges.
 
 ### Watermark
 
-The watermark is branding only (`zNova` with the `v2.1.2` version tag); FPS lives in its
-dedicated module.
+The watermark is the zNova logo itself: the trimmed transparent PNG, sampled with linear
+filtering so it stays crisp at every scale. `Logo Scale`, `Opacity` and a `Glow` toggle
+(soft cyan silhouette halo plus a dark drop shadow, so it reads on light and dark
+backgrounds) are exposed as normal settings, and it is still a draggable HUD element with
+the shared background, label and colour options. It starts with `Background` off so the
+transparent mark blends into the game, and FPS lives in its dedicated module. When a
+v2.1.2 config still has the watermark at its old untouched top-left spot, v2.2 moves it
+once to the first free corner: the logo is much taller than the old text badge and would
+otherwise cover the next HUD element.
 
 ## HUD styling
 
@@ -103,7 +125,7 @@ for unbound) and every setting, plus a `hud` object with each element's `x`/`y`.
 
 ```json
 {
-  "format": 2,
+  "format": 3,
   "modules": {
     "Zoom": { "enabled": true, "keybind": 90, "settings": { "Magnification": 4.0 } }
   },
@@ -139,15 +161,16 @@ Three requested features are delivered in a reduced form:
 
 ## Build
 
-Requires **JDK 21+** (compiles with `options.release = 21`, so JDK 25 works), Gradle and the
-1.21.11 Yarn mappings.
+Running Gradle needs **JDK 25** (Fabric Loom 1.19 requires a JVM 25 runtime); the mod
+itself compiles with `options.release = 21`, so the produced classes run on Java 21+.
+The 1.21.11 Yarn mappings and Gradle 9.8+ are used.
 
 ```bash
 gradle wrapper     # once, if you have no wrapper
 ./gradlew build    # Windows: gradlew.bat build
 ```
 
-Jar: `build/libs/znova-2.1.2.jar`. Requires Fabric Loader 0.20+ and Fabric API
+Jar: `build/libs/znova-2.2.jar`. Requires Fabric Loader 0.20+ and Fabric API
 0.141.6+1.21.11.
 
 ## Source layout
@@ -160,13 +183,19 @@ src/main/java/dev/znova/
   hud/HudLayout.java             HUD positions + default placement
   gui/ClickGuiScreen.java        Lunar-style modal, scrolling grid, settings layer
   gui/HudEditorScreen.java       drag-and-drop HUD editor with snapping
-  mixin/SplashOverlayMixin.java  futuristic startup screen
+  mixin/SplashOverlayMixin.java  branded startup screen with eased progress
+  mixin/ScreenMixin.java         replaces the title-screen panorama with the backdrop
+  mixin/TitleScreenMixin.java    logo header, tagline and version footer
+  mixin/PressableWidgetMixin.java  rounded, glowing main-menu buttons
+  mixin/LogoDrawerMixin.java     suppresses the vanilla Minecraft wordmark
   mixin/InGameHudMixin.java      hides the vanilla crosshair
   mixin/MouseMixin.java          raw mouse presses for the CPS tracker
   module/                        Category, Module, ModuleManager
   module/setting/                boolean, slider, mode, colour, text settings
   module/modules/                all modules
   util/RenderUtils.java          anti-aliased 2D rasteriser and drawing helpers
+  util/Logo.java                 linear-filtered logo texture and shared drawing
+  util/Brand.java                shared backdrop, tagline and footer text
   util/ClickTracker.java         one-second raw click timestamp queues
   util/                          ColorUtils, Animation, KeyNames
 ```

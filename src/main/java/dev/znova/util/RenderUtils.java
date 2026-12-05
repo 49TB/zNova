@@ -47,27 +47,6 @@ public final class RenderUtils {
         scaledText(context, textRenderer, value, centerX - textRenderer.getWidth(value) * scale / 2.0F, y, scale, color, shadow);
     }
 
-    /**
-     * Draws a large wordmark with a soft neon bloom around it. The bloom is faked with a
-     * ring of low-alpha copies at small offsets, which is cheap and needs no shaders.
-     */
-    public static void glowTextScaled(DrawContext context, TextRenderer textRenderer, String value, float centerX, float y, float scale, int glowColor, int coreColor) {
-        float x = centerX - textRenderer.getWidth(value) * scale / 2.0F;
-        context.getMatrices().pushMatrix();
-        context.getMatrices().translate(x, y);
-        context.getMatrices().scale(scale, scale);
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -2; dy <= 2; dy++) {
-                if (dx == 0 && dy == 0) {
-                    continue;
-                }
-                context.drawText(textRenderer, Text.literal(value), dx, dy, glowColor, false);
-            }
-        }
-        context.drawText(textRenderer, Text.literal(value), 0, 0, coreColor, false);
-        context.getMatrices().popMatrix();
-    }
-
     /** Truncates text with a trailing {@code ..} so it fits inside {@code maxWidth}. */
     public static String fit(TextRenderer textRenderer, String value, float maxWidth) {
         if (maxWidth <= 0.0F) {

@@ -5,8 +5,12 @@
   "minVersion": "0.8",
   "client": [
     "InGameHudMixin",
+    "LogoDrawerMixin",
     "MouseMixin",
-    "SplashOverlayMixin"
+    "PressableWidgetMixin",
+    "ScreenMixin",
+    "SplashOverlayMixin",
+    "TitleScreenMixin"
   ],
   "injectors": {
     "defaultRequire": 1

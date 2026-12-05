@@ -10,6 +10,7 @@ import dev.znova.hud.HudLayout;
 import dev.znova.hud.HudModule;
 import dev.znova.module.Module;
 import dev.znova.module.ModuleManager;
+import dev.znova.module.modules.WatermarkModule;
 import dev.znova.module.setting.Setting;
 import dev.znova.util.KeyNames;
 import net.fabricmc.loader.api.FabricLoader;
@@ -31,7 +32,7 @@ import java.nio.file.Path;
  * fall back to their declared defaults instead of crashing.
  */
 public final class ConfigManager {
-    private static final int FORMAT_VERSION = 2;
+    private static final int FORMAT_VERSION = 3;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private static ModuleManager modules;
@@ -75,6 +76,18 @@ public final class ConfigManager {
             }
 
             applyHud(root);
+
+            // v2.2 replaces the 17px text watermark with a much taller logo. Configs from
+            // before that keep the old anchor, so a still-untouched watermark is moved to a
+            // free corner once the renderer can measure the new element (see HudLayout).
+            int format = readFormat(root);
+            if (format < 3) {
+                WatermarkModule watermark = manager.get(WatermarkModule.class);
+                if (watermark != null) {
+                    HudLayout.requestLegacyWatermarkRelocation(watermark.getName());
+                }
+            }
+
             HudLayout.clampToScreen(manager.getModules());
         } catch (Exception exception) {
             ZNovaClient.LOGGER.warn("Could not read the zNova config, keeping defaults", exception);
@@ -214,6 +227,18 @@ public final class ConfigManager {
             } catch (RuntimeException exception) {
                 ZNovaClient.LOGGER.warn("Ignoring invalid HUD position for {}", element.getName());
             }
+        }
+    }
+
+    private static int readFormat(JsonObject root) {
+        JsonElement element = root.get("format");
+        if (element == null || !element.isJsonPrimitive()) {
+            return 0;
+        }
+        try {
+            return element.getAsInt();
+        } catch (RuntimeException exception) {
+            return 0;
         }
     }
 

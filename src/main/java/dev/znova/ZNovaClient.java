@@ -23,7 +23,7 @@ import org.slf4j.LoggerFactory;
 public final class ZNovaClient implements ClientModInitializer {
     public static final String MOD_ID = "znova";
     public static final String NAME = "zNova";
-    public static final String VERSION = "2.1.2";
+    public static final String VERSION = "2.2";
     public static final Logger LOGGER = LoggerFactory.getLogger(NAME);
 
     private static ZNovaClient instance;

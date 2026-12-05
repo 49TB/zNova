@@ -1,0 +1,85 @@
+package dev.znova.mixin;
+
+import dev.znova.util.ColorUtils;
+import dev.znova.util.RenderUtils;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.PressableWidget;
+import net.minecraft.text.Text;
+import net.minecraft.util.Util;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Restyles the main-menu action rows.
+ * <p>
+ * 1.21.11 builds Singleplayer/Multiplayer/Realms at 200x20 and Options/Quit at 98x20, while
+ * the language and accessibility icons are 20x20. The width gate therefore covers every
+ * action row and leaves the icon buttons on their vanilla renderer, where their sprites are
+ * drawn. Input, focus, narration and the press action stay entirely vanilla; only the
+ * painted plate is replaced with the rounded glass style used by the ClickGUI.
+ */
+@Mixin(PressableWidget.class)
+public abstract class PressableWidgetMixin {
+    /** Narrower than any action row (98px), wider than any icon button (20px). */
+    private static final int MIN_MENU_BUTTON_WIDTH = 90;
+    private static final int MAX_MENU_BUTTON_HEIGHT = 30;
+
+    @Inject(method = "renderWidget", at = @At("HEAD"), cancellable = true)
+    private void znova$renderMenuButton(DrawContext context, int mouseX, int mouseY, float deltaTicks, CallbackInfo ci) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!(client.currentScreen instanceof TitleScreen)) {
+            return;
+        }
+
+        PressableWidget self = (PressableWidget) (Object) this;
+        Text label = self.getMessage();
+        if (self.getWidth() < MIN_MENU_BUTTON_WIDTH
+                || self.getHeight() > MAX_MENU_BUTTON_HEIGHT
+                || label.getString().isEmpty()) {
+            return;
+        }
+        TextRenderer textRenderer = client.textRenderer;
+        if (textRenderer == null) {
+            return;
+        }
+
+        ci.cancel();
+
+        int x = self.getX();
+        int y = self.getY();
+        int width = self.getWidth();
+        int height = self.getHeight();
+        boolean highlighted = self.isHovered() || self.isFocused();
+        boolean enabled = self.active;
+        float pulse = 0.72F + 0.28F * (float) Math.sin(Util.getMeasuringTimeMs() / 320.0D);
+
+        int fill;
+        if (!enabled) {
+            fill = ColorUtils.rgba(0x0B0E15, 150);
+        } else {
+            fill = highlighted ? ColorUtils.rgba(0x16212F, 236) : ColorUtils.rgba(0x0B0E15, 212);
+        }
+        RenderUtils.roundedRect(context, x, y, width, height, 4.5F, fill);
+        RenderUtils.roundedBorder(context, x, y, width, height, 4.5F, 1.0F,
+                enabled && highlighted
+                        ? ColorUtils.rgba(ColorUtils.CYAN, Math.round(150.0F * pulse))
+                        : ColorUtils.rgba(0xFFFFFF, enabled ? 26 : 14));
+
+        if (enabled && highlighted) {
+            RenderUtils.glow(context, x, y, width, height, 4.5F,
+                    ColorUtils.rgba(ColorUtils.CYAN, 38), 4, 6.0F);
+            RenderUtils.roundedRect(context, x + 2.0F, y + 4.0F, 2.0F, height - 8.0F, 1.0F,
+                    ColorUtils.rgba(ColorUtils.CYAN, 225));
+        }
+
+        int labelWidth = textRenderer.getWidth(label);
+        int labelColor = !enabled ? 0xFF7C8899 : highlighted ? 0xFFFFFFFF : 0xFFE6F2FF;
+        context.drawText(textRenderer, label, x + (width - labelWidth) / 2, y + (height - 8) / 2,
+                labelColor, false);
+    }
+}

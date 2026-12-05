@@ -22,18 +22,33 @@ public abstract class HudModule extends Module {
     public static final int PADDING = 4;
     public static final int LINE = 9;
 
-    private final BooleanSetting showBackground = addSetting(new BooleanSetting("Background", true));
-    private final ColorSetting backgroundColor = addSetting(new ColorSetting("BG Color", 0xC00A0A0F));
-    private final ColorSetting textColor = addSetting(new ColorSetting("Text Color", 0xFFF2FBFF));
-    private final BooleanSetting showLabel = addSetting(new BooleanSetting("Label", false));
-    private final TextSetting labelText = addSetting(new TextSetting("Label Text", ""));
+    private final BooleanSetting showBackground;
+    private final ColorSetting backgroundColor;
+    private final ColorSetting textColor;
+    private final BooleanSetting showLabel;
+    private final TextSetting labelText;
 
     protected HudModule(String name, Category category, String description) {
-        super(name, category, description);
+        this(name, category, description, false, true);
     }
 
     protected HudModule(String name, Category category, String description, boolean enabledByDefault) {
+        this(name, category, description, enabledByDefault, true);
+    }
+
+    /**
+     * @param backgroundEnabledByDefault elements that are meant to blend into the game, such
+     *                                   as the logo watermark, can start without a plate
+     */
+    protected HudModule(String name, Category category, String description,
+                        boolean enabledByDefault, boolean backgroundEnabledByDefault) {
         super(name, category, description, enabledByDefault);
+        // Registered in this order so the settings list keeps its established layout.
+        this.showBackground = addSetting(new BooleanSetting("Background", backgroundEnabledByDefault));
+        this.backgroundColor = addSetting(new ColorSetting("BG Color", 0xC00A0A0F));
+        this.textColor = addSetting(new ColorSetting("Text Color", 0xFFF2FBFF));
+        this.showLabel = addSetting(new BooleanSetting("Label", false));
+        this.labelText = addSetting(new TextSetting("Label Text", ""));
     }
 
     protected abstract int getContentWidth();

@@ -1,7 +1,8 @@
 package dev.znova.mixin;
 
-import dev.znova.ZNovaClient;
+import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
+import dev.znova.util.Logo;
 import dev.znova.util.RenderUtils;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -11,19 +12,25 @@ import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Draws the zNova startup screen over the vanilla splash overlay.
+ * Replaces the Mojang splash look with the zNova startup screen.
  * <p>
- * The vanilla overlay still runs its own update logic (resource reload handling,
- * completion timing and fade-out), so the transition into the game stays intact. We
- * simply paint an opaque futuristic screen on top of it every frame.
+ * The vanilla overlay still runs its own resource-reload handling, completion timing and
+ * fade-out; we paint an opaque branded screen on top of it each frame. The backdrop is a
+ * deep, subtle gradient, the logo sits centred above a rounded progress bar, and the bar's
+ * value is eased towards the real loader progress so it glides instead of stepping.
  */
 @Mixin(SplashOverlay.class)
 public abstract class SplashOverlayMixin {
+    /** Eased copy of the loader progress, kept per overlay instance and across frames. */
+    @Unique
+    private float znovaDisplayedProgress;
+
     @Shadow
     private float progress;
 
@@ -31,14 +38,14 @@ public abstract class SplashOverlayMixin {
     private long reloadCompleteTime;
 
     @Inject(method = "render", at = @At("TAIL"))
-    private void znova$renderFuturisticSplash(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+    private void znova$renderBrandedSplash(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
         TextRenderer textRenderer = client.textRenderer;
         int screenWidth = context.getScaledWindowWidth();
         int screenHeight = context.getScaledWindowHeight();
 
-        // 1.21.11 submits GUI draws into a GuiRenderState; starting a new root layer puts
-        // our startup screen above everything the vanilla overlay already submitted.
+        // 1.21.11 submits GUI draws into a GuiRenderState; a new root layer puts our startup
+        // screen above everything the vanilla overlay already submitted.
         context.createNewRootLayer();
 
         float fade = 1.0F;
@@ -53,85 +60,94 @@ public abstract class SplashOverlayMixin {
         long time = Util.getMeasuringTimeMs();
         float pulse = 0.55F + 0.45F * (float) Math.sin(time / 380.0D);
 
-        // Deep dark backdrop.
-        context.fill(0, 0, screenWidth, screenHeight, ColorUtils.scaleAlpha(ColorUtils.rgb(ColorUtils.BACKGROUND), fade));
+        Brand.backdrop(context, fade);
 
-        // Faint grid for depth.
-        int gridColor = ColorUtils.scaleAlpha(ColorUtils.rgba(0xFFFFFF, 10), fade);
-        for (int gridX = 0; gridX < screenWidth; gridX += 48) {
-            context.fill(gridX, 0, gridX + 1, screenHeight, gridColor);
+        float centerX = screenWidth / 2.0F;
+        // Bottom-up budget: bar, percentage text and footer. Normal windows keep the
+        // generous 0.22 x height mark; very short windows shrink it so the bar can never
+        // creep up over the logo.
+        float barLimit = screenHeight - 46.0F;
+        float logoHeight = MathHelper.clamp(screenHeight * 0.22F, 54.0F, 150.0F);
+        float logoTop = screenHeight * 0.45F - logoHeight / 2.0F;
+        float maxLogoBottom = barLimit - 22.0F;
+        if (logoTop + logoHeight > maxLogoBottom) {
+            logoHeight = Math.max(24.0F, maxLogoBottom - logoTop);
+            logoTop = Math.max(6.0F, maxLogoBottom - logoHeight);
         }
-        for (int gridY = 0; gridY < screenHeight; gridY += 48) {
-            context.fill(0, gridY, screenWidth, gridY + 1, gridColor);
-        }
+        float logoWidth = Logo.widthFor(logoHeight);
 
-        // Ambient glow behind the wordmark.
-        RenderUtils.glow(context, screenWidth / 2.0F - 150.0F, screenHeight / 2.0F - 96.0F, 300.0F, 72.0F, 32.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(30.0F + 20.0F * pulse)), fade), 9, 24.0F);
+        // Ambient cyan bloom behind the mark, pulsing gently.
+        RenderUtils.glow(context, centerX - logoWidth * 0.7F, logoTop - 18.0F,
+                logoWidth * 1.4F, logoHeight + 36.0F, logoHeight * 0.4F,
+                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(22.0F + 14.0F * pulse)), fade),
+                9, logoHeight * 0.3F);
 
-        // Wordmark.
-        float wordmarkY = screenHeight / 2.0F - 86.0F;
-        RenderUtils.glowTextScaled(context, textRenderer, "zNova", screenWidth / 2.0F, wordmarkY, 4.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 24), fade), ColorUtils.scaleAlpha(0xFFF4FDFF, fade));
+        Logo.drawCentered(context, centerX, logoTop, logoHeight, fade, true);
 
-        // Thin violet-to-cyan accent rule under the wordmark.
-        RenderUtils.horizontalGradient(context, screenWidth / 2.0F - 40.0F, wordmarkY + 44.0F, 40.0F, 1.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.VIOLET, 0), fade),
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 220), fade));
-        RenderUtils.horizontalGradient(context, screenWidth / 2.0F, wordmarkY + 44.0F, 40.0F, 1.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 220), fade),
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.VIOLET, 0), fade));
-
-        String tagline = "UTILITY CLIENT";
-        RenderUtils.spacedText(context, textRenderer, tagline,
-                screenWidth / 2.0F - RenderUtils.spacedWidth(textRenderer, tagline, 3) / 2.0F, wordmarkY + 52.0F, 3,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(0xA9B6C6, 200), fade), false);
-
-        // Progress bar.
+        // Lay the text block out before drawing it so a short window can drop the tagline
+        // instead of letting the bar run through it.
+        float taglineY = logoTop + logoHeight + 9.0F;
         int barWidth = Math.min(420, Math.max(180, screenWidth - 140));
-        int barHeight = 4;
-        int barX = screenWidth / 2 - barWidth / 2;
-        int barY = screenHeight / 2 + 6;
+        int barHeight = 6;
+        float barX = centerX - barWidth / 2.0F;
+        float barY = Math.max(screenHeight * 0.64F, taglineY + 26.0F);
+        // Keep the bar and its percentage clear of the corner captions.
+        barY = Math.min(barY, barLimit);
 
-        RenderUtils.roundedRect(context, barX - 1.0F, barY - 1.0F, barWidth + 2.0F, barHeight + 2.0F, (barHeight + 2) / 2.0F,
-                ColorUtils.scaleAlpha(0x24FFFFFF, fade));
-        RenderUtils.roundedRect(context, barX, barY, barWidth, barHeight, barHeight / 2.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(0x101018, 255), fade));
+        if (taglineY + 14.0F <= barY) {
+            Brand.tagline(context, textRenderer, centerX, taglineY, fade);
+        }
 
-        float progressValue = MathHelper.clamp(this.progress, 0.0F, 1.0F);
-        int fillWidth = Math.round((barWidth - 2) * progressValue);
-        if (fillWidth > 0) {
-            int fillX = barX + 1;
+        // Ease the raw loader number so the bar never snaps between reload steps.
+        float target = MathHelper.clamp(this.progress, 0.0F, 1.0F);
+        this.znovaDisplayedProgress += (target - this.znovaDisplayedProgress) * 0.14F;
+        if (Math.abs(target - this.znovaDisplayedProgress) < 0.001F) {
+            this.znovaDisplayedProgress = target;
+        }
+        float progressValue = MathHelper.clamp(this.znovaDisplayedProgress, 0.0F, 1.0F);
 
-            RenderUtils.horizontalGradient(context, fillX, barY + 1.0F, fillWidth, barHeight - 2,
+        RenderUtils.glow(context, barX, barY, barWidth, barHeight, 3.0F,
+                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(24.0F + 18.0F * pulse)), fade),
+                5, 8.0F);
+        RenderUtils.roundedRect(context, barX, barY, barWidth, barHeight, 3.0F,
+                ColorUtils.scaleAlpha(ColorUtils.rgba(0x0E1219, 255), fade));
+        RenderUtils.roundedBorder(context, barX, barY, barWidth, barHeight, 3.0F, 1.0F,
+                ColorUtils.scaleAlpha(0x33FFFFFF, fade));
+
+        float innerX = barX + 1.0F;
+        float innerY = barY + 1.0F;
+        float innerWidth = barWidth - 2.0F;
+        float innerHeight = barHeight - 2.0F;
+        float fillWidth = innerWidth * progressValue;
+        if (fillWidth > 1.5F) {
+            RenderUtils.roundedHorizontalGradient(context, innerX, innerY, fillWidth, innerHeight, 2.0F,
                     ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 255), fade),
                     ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.VIOLET, 255), fade));
 
-            RenderUtils.glow(context, fillX, barY + 1.0F, fillWidth, barHeight - 2.0F, 2.0F,
-                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(70.0F * pulse)), fade), 4, 3.0F);
-
             // Travelling highlight so the bar always feels alive.
-            float phase = (time % 1600L) / 1600.0F;
-            int shimmerX = fillX + Math.round(fillWidth * phase) - 16;
-            int shimmerStart = Math.max(fillX, shimmerX);
-            int shimmerEnd = Math.min(fillX + fillWidth, shimmerX + 32);
-            if (shimmerEnd > shimmerStart) {
-                RenderUtils.roundedRect(context, shimmerStart, barY + 1.0F, shimmerEnd - shimmerStart, barHeight - 2.0F, 1.0F,
-                        ColorUtils.scaleAlpha(0x55FFFFFF, fade));
+            float phase = (time % 1700L) / 1700.0F;
+            float shimmerX = innerX + fillWidth * phase;
+            float shimmerStart = Math.max(innerX, shimmerX - 14.0F);
+            float shimmerEnd = Math.min(innerX + fillWidth, shimmerX + 14.0F);
+            if (shimmerEnd - shimmerStart > 0.5F) {
+                RenderUtils.roundedRect(context, shimmerStart, innerY, shimmerEnd - shimmerStart, innerHeight, 2.0F,
+                        ColorUtils.scaleAlpha(0x44FFFFFF, fade));
             }
 
-            // Bright head of the bar.
-            RenderUtils.glow(context, fillX + fillWidth - 3.0F, barY - 2.0F, 6.0F, barHeight + 4.0F, 3.0F,
-                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(140.0F * pulse)), fade), 3, 4.0F);
-            RenderUtils.roundedRect(context, fillX + fillWidth - 2.0F, barY - 1.0F, 2.0F, barHeight + 2.0F, 1.0F,
-                    ColorUtils.scaleAlpha(0xFFFFFFFF, fade));
+            // Bright leading head.
+            RenderUtils.glow(context, innerX + fillWidth - 3.0F, innerY - 2.0F, 6.0F, innerHeight + 4.0F, 3.0F,
+                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(120.0F * pulse)), fade),
+                    3, 4.0F);
+            RenderUtils.roundedRect(context, innerX + fillWidth - 1.5F, innerY - 1.0F, 1.5F, innerHeight + 2.0F,
+                    0.75F, ColorUtils.scaleAlpha(0xFFFFFFFF, fade));
         }
 
         RenderUtils.textCentered(context, textRenderer, Math.round(progressValue * 100.0F) + "%",
-                screenWidth / 2.0F, barY + 12.0F, ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 190), fade), false);
+                centerX, barY + barHeight + 7.0F,
+                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 200), fade), false);
 
         // Corner captions.
-        RenderUtils.text(context, textRenderer, "zNova Client  v" + ZNovaClient.VERSION, 10.0F, screenHeight - 18.0F,
+        RenderUtils.text(context, textRenderer, Brand.FOOTER, 10.0F, screenHeight - 18.0F,
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x8994A3, 190), fade), false);
 
         String minecraft = "Minecraft " + client.getGameVersion();

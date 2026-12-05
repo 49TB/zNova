@@ -1,41 +1,60 @@
 package dev.znova.module.modules;
 
-import dev.znova.ZNovaClient;
 import dev.znova.hud.HudModule;
 import dev.znova.module.Category;
-import dev.znova.util.ColorUtils;
-import dev.znova.util.RenderUtils;
+import dev.znova.module.setting.BooleanSetting;
+import dev.znova.module.setting.SliderSetting;
+import dev.znova.util.Logo;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
 /**
- * The zNova wordmark badge, a draggable HUD element.
+ * The zNova brand mark, a draggable HUD element.
  * <p>
- * It shows the client branding and version only: FPS has its own dedicated module, so
- * duplicating the number here is noise.
+ * The old text wordmark is gone: the module draws the custom zNova logo texture instead,
+ * sampled with linear filtering so it stays crisp at every scale. Its size, opacity and a
+ * soft glow/drop shadow can be changed from the module's inline settings, and it is still
+ * positioned and dragged like every other HUD element.
  */
 public final class WatermarkModule extends HudModule {
-    private static final String WORDMARK = "zNova";
-    private static final String VERSION_TAG = "v" + ZNovaClient.VERSION;
+    /** Height of the mark at 100% scale, in GUI pixels. */
+    private static final float BASE_HEIGHT = 34.0F;
+
+    // Percent sliders store a 0..1 fraction (the setting formats it as a percentage).
+    private final SliderSetting logoScale = addSetting(new SliderSetting("Logo Scale", 0.4F, 2.5F, 1.0F, true, 0.05F));
+    private final SliderSetting opacity = addSetting(new SliderSetting("Opacity", 0.2F, 1.0F, 1.0F, true, 0.05F));
+    private final BooleanSetting glow = addSetting(new BooleanSetting("Glow", true));
 
     public WatermarkModule() {
-        super("Watermark", Category.INFORMATION, "The zNova badge.", true);
+        // Starts without the plate so the transparent mark blends into the game by default.
+        super("Watermark", Category.INFORMATION, "The zNova logo badge.", true, false);
+    }
+
+    private float logoHeight() {
+        return Math.max(2.0F, BASE_HEIGHT * this.logoScale.getValue());
+    }
+
+    /** Space the optional silhouette glow and drop shadow can paint outside the mark. */
+    private int glowMargin() {
+        if (!this.glow.getValue()) {
+            return 0;
+        }
+        return Math.round(Logo.glowMargin(logoHeight())) + 2;
     }
 
     @Override
     protected int getContentWidth() {
-        return widthOf(WORDMARK) + 4 + widthOf(VERSION_TAG);
+        return Math.max(1, Math.round(Logo.widthFor(logoHeight()))) + glowMargin() * 2;
     }
 
     @Override
     protected int getContentHeight() {
-        return LINE;
+        return Math.max(2, Math.round(logoHeight())) + glowMargin() * 2;
     }
 
     @Override
     protected void renderContent(DrawContext context, TextRenderer textRenderer, int x, int y) {
-        RenderUtils.text(context, textRenderer, WORDMARK, x, y, getTextColor(), false);
-        RenderUtils.text(context, textRenderer, VERSION_TAG, x + widthOf(WORDMARK) + 4, y,
-                ColorUtils.rgba(0x8B95A6, 225), false);
+        int margin = glowMargin();
+        Logo.draw(context, x + margin, y + margin, logoHeight(), this.opacity.getValue(), this.glow.getValue());
     }
 }

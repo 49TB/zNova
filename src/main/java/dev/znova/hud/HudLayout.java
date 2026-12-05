@@ -1,5 +1,6 @@
 package dev.znova.hud;
 
+import dev.znova.config.ConfigManager;
 import dev.znova.module.Module;
 
 import java.util.HashMap;
@@ -17,6 +18,7 @@ public final class HudLayout {
     private static final int MARGIN = 6;
     private static final int COLUMN_GAP = 12;
     private static boolean clamped;
+    private static String pendingWatermarkRelocation;
 
     private HudLayout() {
     }
@@ -38,6 +40,16 @@ public final class HudLayout {
     public static void clear() {
         POSITIONS.clear();
         clamped = false;
+        pendingWatermarkRelocation = null;
+    }
+
+    /**
+     * Queues the one-time v2.1.2 to v2.2 HUD fix. It can only run once the text renderer
+     * exists, because the new logo watermark has to be measured before a free spot can be
+     * chosen.
+     */
+    public static void requestLegacyWatermarkRelocation(String watermarkName) {
+        pendingWatermarkRelocation = watermarkName;
     }
 
     /**
@@ -69,12 +81,78 @@ public final class HudLayout {
             y += height + 4.0F;
             columnWidth = Math.max(columnWidth, hud.getWidth());
         }
+        relocateLegacyWatermark(modules);
+
         // Only once: clamping every frame would drag growing dynamic-width elements
         // leftwards and never move them back when their text shrinks again.
         if (!clamped) {
             clampToScreen(modules);
             clamped = true;
         }
+    }
+
+    /**
+     * Moves an untouched v2.1.2 watermark out of the top-left stack, where the old text
+     * badge fitted in 17px but the new logo needs about 50px. Only the exact legacy default
+     * (6,6) is touched; a watermark the player positioned themselves is left alone. The first
+     * free corner wins, and if every corner is busy the original position is kept.
+     */
+    private static void relocateLegacyWatermark(List<Module> modules) {
+        if (pendingWatermarkRelocation == null) {
+            return;
+        }
+        String name = pendingWatermarkRelocation;
+        pendingWatermarkRelocation = null;
+
+        HudModule watermark = null;
+        for (Module module : modules) {
+            if (module instanceof HudModule hud && hud.getName().equals(name)) {
+                watermark = hud;
+                break;
+            }
+        }
+        if (watermark == null || !has(name)) {
+            return;
+        }
+        float[] position = get(name);
+        if (Math.abs(position[0] - MARGIN) > 0.5F || Math.abs(position[1] - MARGIN) > 0.5F) {
+            return;
+        }
+
+        int screenWidth = mcWidth();
+        int screenHeight = mcHeight();
+        float width = watermark.getWidth();
+        float height = watermark.getHeight();
+        float[][] candidates = {
+                {screenWidth - width - MARGIN, MARGIN},
+                {screenWidth - width - MARGIN, screenHeight - height - MARGIN},
+                {MARGIN, screenHeight - height - MARGIN}
+        };
+        for (float[] candidate : candidates) {
+            if (!overlapsAny(candidate[0], candidate[1], width, height, watermark, modules)) {
+                set(name, candidate[0], candidate[1]);
+                ConfigManager.requestSave();
+                return;
+            }
+        }
+    }
+
+    private static boolean overlapsAny(float x, float y, float width, float height,
+                                       HudModule ignored, List<Module> modules) {
+        for (Module module : modules) {
+            if (!(module instanceof HudModule other) || other == ignored || !has(other.getName())) {
+                continue;
+            }
+            float[] position = get(other.getName());
+            boolean horizontal = x < position[0] + other.getWidth() + 4.0F
+                    && x + width + 4.0F > position[0];
+            boolean vertical = y < position[1] + other.getHeight() + 4.0F
+                    && y + height + 4.0F > position[1];
+            if (horizontal && vertical) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
