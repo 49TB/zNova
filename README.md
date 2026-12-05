@@ -13,14 +13,14 @@ cards and per-module settings, plus a drag-and-drop HUD editor.
 - **ClickGUI (`Right Shift`)** — centered, rounded, dark-translucent modal with a glowing
   cyan rim. Header holds the wordmark, a search field and a `HUD` button. The sidebar lists
   Performance / Visual / Utility / Information with counts in their own right-aligned column,
-  so a long category name can never collide with its number. The content area shows pageable
-  module cards with category icons, name, description, keybind badge and an animated toggle
-  switch.
-- **Fixed grid bands** — the content area is split into fixed bands: category heading, grid
-  viewport, pager strip and footer strip. The grid is clipped to its viewport and centred on
-  the number of rows the viewport can hold (not on the cards of the current page), so
-  switching to page 2 or 3 never moves the cards, and no card can paint over the pager or the
-  footer text.
+  so a long category name can never collide with its number. The content area shows one
+  smoothly scrolling grid of module cards with category icons, name, description, keybind
+  badge and an animated toggle switch.
+- **Scrollable grid** — the whole content area below the category heading is a single
+  scrollable viewport. The mouse wheel eases the offset instead of jumping, a strict scissor
+  keeps cards from painting over the header or footer, and a slim scrollbar appears in the
+  right gutter only when the list is taller than the viewport. Switching category or editing
+  the search query glides the offset back to the top; pagination is gone.
 - **Settings layer** — clicking a card (or its switch-free area) slides the content area to
   a settings view with a back button, the universal keybind chip and every module setting:
   pill toggles, draggable sliders, mode chips and four-channel RGBA colour pickers.
@@ -86,7 +86,8 @@ sit flush with its left and right edges.
 
 ### Watermark
 
-The watermark is branding only (`zNova`); FPS lives in its dedicated module.
+The watermark is branding only (`zNova` with the `v2.1.2` version tag); FPS lives in its
+dedicated module.
 
 ## HUD styling
 
@@ -146,7 +147,7 @@ gradle wrapper     # once, if you have no wrapper
 ./gradlew build    # Windows: gradlew.bat build
 ```
 
-Jar: `build/libs/znova-2.1.0.jar`. Requires Fabric Loader 0.20+ and Fabric API
+Jar: `build/libs/znova-2.1.2.jar`. Requires Fabric Loader 0.20+ and Fabric API
 0.141.6+1.21.11.
 
 ## Source layout
@@ -157,7 +158,7 @@ src/main/java/dev/znova/
   config/ConfigManager.java      znova.json persistence
   hud/HudModule.java             draggable HUD base (background, label, colours)
   hud/HudLayout.java             HUD positions + default placement
-  gui/ClickGuiScreen.java        Lunar-style modal, locked grid bands, settings layer
+  gui/ClickGuiScreen.java        Lunar-style modal, scrolling grid, settings layer
   gui/HudEditorScreen.java       drag-and-drop HUD editor with snapping
   mixin/SplashOverlayMixin.java  futuristic startup screen
   mixin/InGameHudMixin.java      hides the vanilla crosshair

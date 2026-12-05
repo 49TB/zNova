@@ -29,16 +29,16 @@ import java.util.List;
 /**
  * The zNova ClickGUI: a centered, rounded glass window in the style of modern client menus.
  * <p>
- * The primary layer shows a search bar, a category sidebar and a pageable grid of module
- * cards with their toggle switches. Opening a card slides the content area to a secondary
- * settings layer with a back button, the universal keybind and every module setting,
- * including four-channel colour pickers. A HUD editor button in the header opens the
+ * The primary layer shows a search bar, a category sidebar and one smoothly scrolling grid of
+ * module cards with their toggle switches. Opening a card slides the content area to a
+ * secondary settings layer with a back button, the universal keybind and every module
+ * setting, including four-channel colour pickers. A HUD editor button in the header opens the
  * drag-and-drop HUD layout screen.
  * <p>
- * Layout is band based: the category header, the grid viewport, the pager and the footer each
- * own a fixed strip of the window. The grid is clipped to its viewport and vertically centred
- * on the number of rows the viewport can hold, never on the number of cards on the current
- * page, so switching pages can never move or clip the cards.
+ * Layout is band based: the category header, the scrollable grid viewport and the footer each
+ * own a fixed strip of the window. Cards are clipped to the viewport with a scissor, so they
+ * scroll without ever painting over the header or the footer, and a slim scrollbar appears at
+ * the right edge only while the list is taller than the viewport.
  */
 public final class ClickGuiScreen extends Screen {
     private static final float SIDEBAR_WIDTH = 144.0F;
@@ -49,9 +49,12 @@ public final class ClickGuiScreen extends Screen {
     private static final float PANEL_MAX_WIDTH = 620.0F;
     private static final float PANEL_MAX_HEIGHT = 404.0F;
     private static final float GRID_HEADER_HEIGHT = 22.0F;
-    private static final float PAGER_HEIGHT = 16.0F;
-    private static final float PAGER_WIDTH = 16.0F;
     private static final float TWO_COLUMN_THRESHOLD = 380.0F;
+    private static final float SCROLL_STEP = 50.0F;
+    private static final float SCROLLBAR_GUTTER = 7.0F;
+    private static final float SCROLLBAR_WIDTH = 2.5F;
+    private static final float SCROLLBAR_MIN_THUMB = 16.0F;
+    private static final float SCROLL_EPSILON = 0.5F;
 
     private static final float ROW_KEYBIND = 24.0F;
     private static final float ROW_BOOLEAN = 22.0F;
@@ -77,7 +80,6 @@ public final class ClickGuiScreen extends Screen {
 
     private String query = "";
     private boolean searchFocused;
-    private int page;
 
     private float panelX;
     private float panelY;
@@ -90,10 +92,7 @@ public final class ClickGuiScreen extends Screen {
     private float contentHeight;
     private float gridTop;
     private float gridBottom;
-    private float gridY;
-    private float pagerY;
-    private float prevX;
-    private float nextX;
+    private float gridWidth;
 
     private float searchX;
     private float searchY;
@@ -107,13 +106,16 @@ public final class ClickGuiScreen extends Screen {
     private final List<Tab> tabs = new ArrayList<>();
     private final List<Card> cards = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
-    private int pageCount = 1;
     private int matchCount;
 
     private Setting dragSetting;
     private int dragChannel = -1;
     private float dragTrackX;
     private float dragTrackWidth;
+
+    private final Animation gridScrollAnimation = new Animation(18.0F);
+    private float gridScroll;
+    private float gridMaxScroll;
 
     private float scrollOffset;
     private float maxScroll;
@@ -165,13 +167,10 @@ public final class ClickGuiScreen extends Screen {
         this.backX = this.contentX;
         this.backY = this.contentY;
 
-        // Band layout: header, fixed grid viewport, pager strip, footer strip.
-        this.pagerY = this.panelY + this.panelHeight - FOOTER_HEIGHT - PAGER_HEIGHT - 6.0F;
+        // Band layout: header, one scrollable grid viewport, footer strip.
         this.gridTop = this.contentY + GRID_HEADER_HEIGHT;
-        this.gridBottom = Math.max(this.gridTop + CARD_HEIGHT, this.pagerY - 6.0F);
-
-        this.prevX = this.contentX;
-        this.nextX = this.contentX + this.contentWidth - PAGER_WIDTH;
+        this.gridBottom = Math.max(this.gridTop + CARD_HEIGHT, this.contentY + this.contentHeight - 2.0F);
+        this.gridWidth = Math.max(40.0F, this.contentWidth - SCROLLBAR_GUTTER);
 
         this.tabs.clear();
         float tabY = this.panelY + HEADER_HEIGHT + 8.0F;
@@ -186,8 +185,8 @@ public final class ClickGuiScreen extends Screen {
 
     private void layoutCards() {
         this.cards.clear();
-        this.pageCount = 1;
         this.matchCount = 0;
+        this.gridMaxScroll = 0.0F;
         if (this.settingsView) {
             return;
         }
@@ -195,25 +194,23 @@ public final class ClickGuiScreen extends Screen {
         List<Module> matches = filtered();
         this.matchCount = matches.size();
         int columns = this.contentWidth >= TWO_COLUMN_THRESHOLD ? 2 : 1;
-        float cardWidth = (this.contentWidth - (columns - 1) * CARD_GAP) / columns;
+        float cardWidth = (this.gridWidth - (columns - 1) * CARD_GAP) / columns;
+        int rows = (matches.size() + columns - 1) / columns;
 
-        int visibleRows = Math.max(1,
-                (int) ((this.gridBottom - this.gridTop + CARD_GAP) / (CARD_HEIGHT + CARD_GAP)));
-        int pageSize = visibleRows * columns;
-        this.pageCount = Math.max(1, (matches.size() + pageSize - 1) / pageSize);
-        this.page = MathHelper.clamp(this.page, 0, this.pageCount - 1);
+        // Anchor the list at the top while it overflows and centre it while it fits, so a
+        // short category still looks tidy and growing content never shifts horizontally.
+        float blockHeight = rows == 0 ? 0.0F : rows * CARD_HEIGHT + (rows - 1) * CARD_GAP;
+        float viewportHeight = Math.max(0.0F, this.gridBottom - this.gridTop);
+        this.gridMaxScroll = Math.max(0.0F, blockHeight - viewportHeight);
 
-        // Centre the viewport-sized block, not the cards, so every page starts at the same y.
-        float blockHeight = visibleRows * CARD_HEIGHT + (visibleRows - 1) * CARD_GAP;
-        this.gridY = this.gridTop + Math.max(0.0F, (this.gridBottom - this.gridTop - blockHeight) / 2.0F);
-
-        int start = this.page * pageSize;
-        for (int i = 0; i < pageSize && start + i < matches.size(); i++) {
-            int index = start + i;
+        float baseY = this.gridMaxScroll > SCROLL_EPSILON
+                ? this.gridTop
+                : this.gridTop + Math.max(0.0F, (viewportHeight - blockHeight) / 2.0F);
+        for (int index = 0; index < matches.size(); index++) {
             int column = index % columns;
             int row = index / columns;
             float x = this.contentX + column * (cardWidth + CARD_GAP);
-            float y = this.gridY + row * (CARD_HEIGHT + CARD_GAP);
+            float y = baseY + row * (CARD_HEIGHT + CARD_GAP);
             this.cards.add(new Card(matches.get(index), x, y, cardWidth, CARD_HEIGHT));
         }
     }
@@ -255,6 +252,18 @@ public final class ClickGuiScreen extends Screen {
         float viewport = Math.max(0.0F, this.contentHeight - 32.0F);
         this.maxScroll = Math.max(0.0F, totalHeight - viewport);
         this.scrollOffset = MathHelper.clamp(this.scrollOffset, 0.0F, this.maxScroll);
+    }
+
+    /** Advances the smooth grid scroll once per rendered frame. */
+    private void updateGridScroll() {
+        this.gridScrollAnimation.setTarget(MathHelper.clamp(
+                this.gridScrollAnimation.getTarget(), 0.0F, this.gridMaxScroll));
+        this.gridScroll = MathHelper.clamp(this.gridScrollAnimation.get(), 0.0F, this.gridMaxScroll);
+    }
+
+    /** Glides back to the top; used when the category or the search query changes. */
+    private void resetGridScroll() {
+        this.gridScrollAnimation.setTarget(0.0F);
     }
 
     private List<Module> filtered() {
@@ -403,6 +412,8 @@ public final class ClickGuiScreen extends Screen {
     }
 
     private void renderGrid(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY, float offset) {
+        updateGridScroll();
+
         String heading = this.query.isEmpty() ? this.category.getDisplayName() : "Search";
         RenderUtils.text(context, textRenderer, heading, this.contentX + offset, this.contentY + 2.0F,
                 0xFFF7FDFF, false);
@@ -413,21 +424,33 @@ public final class ClickGuiScreen extends Screen {
                     this.contentY + 3.0F, ColorUtils.rgba(0x6C7787, 210), false);
         }
 
-        context.enableScissor((int) Math.floor(this.contentX) - 2, (int) Math.floor(this.gridTop) - 2,
-                (int) Math.ceil(this.contentX + this.contentWidth) + 2, (int) Math.ceil(this.gridBottom) + 2);
+        // Scissor exactly the grid viewport: cards can never paint over the header above it
+        // or the footer below it, no matter how far they are scrolled.
+        int clipLeft = (int) Math.floor(this.contentX);
+        int clipTop = (int) Math.floor(this.gridTop);
+        int clipRight = (int) Math.ceil(this.contentX + this.gridWidth);
+        int clipBottom = (int) Math.floor(this.gridBottom);
+        context.enableScissor(clipLeft, clipTop, clipRight, clipBottom);
+
+        float viewportHeight = this.gridBottom - this.gridTop;
+        boolean inViewport = isInsideGridViewport(mouseX, mouseY);
 
         if (this.cards.isEmpty()) {
             String empty = this.query.isEmpty() ? "No modules in this category" : "No modules match \"" + this.query + "\"";
             RenderUtils.textCentered(context, textRenderer,
                     RenderUtils.fit(textRenderer, empty, this.contentWidth - 20.0F),
-                    this.contentX + this.contentWidth / 2.0F + offset, this.gridY + 18.0F,
+                    this.contentX + this.contentWidth / 2.0F + offset,
+                    this.gridTop + viewportHeight / 2.0F - 4.0F,
                     ColorUtils.rgba(0x7C8797, 220), false);
         }
 
         for (Card card : this.cards) {
             float x = card.x + offset;
-            boolean hover = isInside(mouseX, mouseY, x, card.y, card.width, card.height);
-            float y = card.y;
+            float y = card.y - this.gridScroll;
+            if (y + card.height < this.gridTop || y > this.gridBottom) {
+                continue;
+            }
+            boolean hover = inViewport && isInside(mouseX, mouseY, x, y, card.width, card.height);
             boolean on = card.module.isEnabled();
             int accent = card.module.getCategory().getAccentColor();
 
@@ -473,34 +496,33 @@ public final class ClickGuiScreen extends Screen {
         }
 
         context.disableScissor();
-        renderPager(context, textRenderer, mouseX, mouseY);
+        renderScrollbar(context);
     }
 
-    private void renderPager(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
-        if (this.pageCount <= 1) {
+    /** Whether the cursor is inside the scissored card area, excluding the scrollbar gutter. */
+    private boolean isInsideGridViewport(double mouseX, double mouseY) {
+        return isInside(mouseX, mouseY, this.contentX, this.gridTop,
+                this.gridWidth, this.gridBottom - this.gridTop);
+    }
+
+    /** A slim scrollbar in the right gutter; the thumb tracks the animated scroll position. */
+    private void renderScrollbar(DrawContext context) {
+        if (this.gridMaxScroll <= SCROLL_EPSILON) {
             return;
         }
-        boolean prevHover = isInside(mouseX, mouseY, this.prevX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT);
-        boolean nextHover = isInside(mouseX, mouseY, this.nextX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT);
-        drawPagerChip(context, textRenderer, this.prevX, "<", this.page > 0, prevHover);
-        drawPagerChip(context, textRenderer, this.nextX, ">", this.page < this.pageCount - 1, nextHover);
+        float trackHeight = this.gridBottom - this.gridTop;
+        float trackX = this.contentX + this.contentWidth - SCROLLBAR_WIDTH;
+        float thumbHeight = Math.min(trackHeight,
+                Math.max(SCROLLBAR_MIN_THUMB, trackHeight * trackHeight / (trackHeight + this.gridMaxScroll)));
+        float thumbY = this.gridTop + (trackHeight - thumbHeight) * (this.gridScroll / this.gridMaxScroll);
 
-        String label = (this.page + 1) + " / " + this.pageCount;
-        RenderUtils.textCentered(context, textRenderer, label, this.contentX + this.contentWidth / 2.0F,
-                this.pagerY + 4.0F, ColorUtils.rgba(0x9AA5B5, 230), false);
-    }
-
-    private void drawPagerChip(DrawContext context, TextRenderer textRenderer, float x, String glyph,
-                               boolean enabled, boolean hover) {
-        if (enabled) {
-            RenderUtils.roundedRect(context, x, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT, 4.0F,
-                    ColorUtils.rgba(0xFFFFFF, hover ? 24 : 11));
-            RenderUtils.roundedBorder(context, x, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT, 4.0F, 1.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, hover ? 110 : 34));
-        }
-        int color = enabled ? (hover ? 0xFFF2FBFF : 0xFFC3D2E0) : 0xFF4C5563;
-        RenderUtils.textCentered(context, textRenderer, glyph, x + PAGER_WIDTH / 2.0F,
-                this.pagerY + 4.0F, color, false);
+        RenderUtils.roundedRect(context, trackX, this.gridTop, SCROLLBAR_WIDTH, trackHeight,
+                SCROLLBAR_WIDTH / 2.0F, ColorUtils.rgba(0xFFFFFF, 10));
+        RenderUtils.roundedRect(context, trackX, thumbY, SCROLLBAR_WIDTH, thumbHeight,
+                SCROLLBAR_WIDTH / 2.0F, ColorUtils.rgba(ColorUtils.CYAN, 105));
+        RenderUtils.roundedRect(context, trackX + 0.5F, thumbY + 1.0F, SCROLLBAR_WIDTH - 1.0F,
+                Math.max(1.0F, thumbHeight - 2.0F), (SCROLLBAR_WIDTH - 1.0F) / 2.0F,
+                ColorUtils.rgba(0xFFFFFF, 55));
     }
 
     private void drawSwitch(DrawContext context, float x, float y, float width, float height, boolean on) {
@@ -699,7 +721,7 @@ public final class ClickGuiScreen extends Screen {
         String hint = "RSHIFT closes";
         float hintWidth = textRenderer.getWidth(hint);
         float hintX = this.panelX + this.panelWidth - 16.0F - hintWidth;
-        String footer = "zNova - singleplayer and quality-of-life tweaks";
+        String footer = "zNova v" + ZNovaClient.VERSION + " - singleplayer and quality-of-life tweaks";
         RenderUtils.text(context, textRenderer,
                 RenderUtils.fit(textRenderer, footer, hintX - (this.panelX + 16.0F) - 12.0F),
                 this.panelX + 16.0F, this.panelY + this.panelHeight - 11.0F,
@@ -760,38 +782,35 @@ public final class ClickGuiScreen extends Screen {
         for (Tab tab : this.tabs) {
             if (isInside(mouseX, mouseY, tab.x, tab.y, tab.width, tab.height)) {
                 this.category = tab.category;
-                this.page = 0;
                 this.query = "";
+                resetGridScroll();
                 this.layer.snapTo(0.0F);
                 this.layer.setTarget(1.0F);
                 return true;
             }
         }
 
-        for (Card card : this.cards) {
-            if (!isInside(mouseX, mouseY, card.x + this.layerOffset, card.y, card.width, card.height)) {
-                continue;
-            }
-            float switchX = card.x + this.layerOffset + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
-            boolean onSwitch = mouseX >= switchX - 4.0F && mouseX <= switchX + SWITCH_WIDTH + 4.0F
-                    && mouseY >= card.y + SWITCH_TOP - 4.0F && mouseY <= card.y + SWITCH_TOP + SWITCH_HEIGHT + 4.0F;
-            if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT || onSwitch) {
-                card.module.toggle();
-            } else {
-                openSettings(card.module);
-            }
-            return true;
-        }
-
-        if (this.pageCount > 1) {
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                    && isInside(mouseX, mouseY, this.prevX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT)) {
-                this.page = Math.max(0, this.page - 1);
-                return true;
-            }
-            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                    && isInside(mouseX, mouseY, this.nextX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT)) {
-                this.page = Math.min(this.pageCount - 1, this.page + 1);
+        // Only cards visible inside the scissored viewport can be clicked, never one that has
+        // been scrolled behind the header or the footer.
+        if (isInsideGridViewport(mouseX, mouseY)) {
+            for (Card card : this.cards) {
+                float y = card.y - this.gridScroll;
+                if (y + card.height < this.gridTop || y > this.gridBottom) {
+                    continue;
+                }
+                float x = card.x + this.layerOffset;
+                if (!isInside(mouseX, mouseY, x, y, card.width, card.height)) {
+                    continue;
+                }
+                float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
+                boolean onSwitch = mouseX >= switchX - 4.0F && mouseX <= switchX + SWITCH_WIDTH + 4.0F
+                        && mouseY >= y + SWITCH_TOP - 4.0F
+                        && mouseY <= y + SWITCH_TOP + SWITCH_HEIGHT + 4.0F;
+                if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT || onSwitch) {
+                    card.module.toggle();
+                } else {
+                    openSettings(card.module);
+                }
                 return true;
             }
         }
@@ -882,6 +901,13 @@ public final class ClickGuiScreen extends Screen {
                     this.scrollOffset - (float) verticalAmount * 18.0F, 0.0F, this.maxScroll);
             return true;
         }
+        if (!this.settingsView && this.gridMaxScroll > 0.0F
+                && isInsideGridViewport(mouseX, mouseY)) {
+            // Scroll the target so quick wheel bursts accumulate instead of fighting the easing.
+            float target = this.gridScrollAnimation.getTarget() - (float) verticalAmount * SCROLL_STEP;
+            this.gridScrollAnimation.setTarget(MathHelper.clamp(target, 0.0F, this.gridMaxScroll));
+            return true;
+        }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
@@ -959,7 +985,7 @@ public final class ClickGuiScreen extends Screen {
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
                 if (!this.query.isEmpty()) {
                     this.query = this.query.substring(0, this.query.length() - 1);
-                    this.page = 0;
+                    resetGridScroll();
                 }
                 return true;
             }
@@ -969,17 +995,17 @@ public final class ClickGuiScreen extends Screen {
             }
             if (key == GLFW.GLFW_KEY_SPACE) {
                 this.query += " ";
-                this.page = 0;
+                resetGridScroll();
                 return true;
             }
             if (key >= GLFW.GLFW_KEY_A && key <= GLFW.GLFW_KEY_Z) {
                 this.query += (char) ('a' + (key - GLFW.GLFW_KEY_A));
-                this.page = 0;
+                resetGridScroll();
                 return true;
             }
             if (key >= GLFW.GLFW_KEY_0 && key <= GLFW.GLFW_KEY_9) {
                 this.query += (char) ('0' + (key - GLFW.GLFW_KEY_0));
-                this.page = 0;
+                resetGridScroll();
                 return true;
             }
         }
