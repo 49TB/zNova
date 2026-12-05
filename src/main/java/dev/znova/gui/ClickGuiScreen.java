@@ -34,22 +34,40 @@ import java.util.List;
  * settings layer with a back button, the universal keybind and every module setting,
  * including four-channel colour pickers. A HUD editor button in the header opens the
  * drag-and-drop HUD layout screen.
+ * <p>
+ * Layout is band based: the category header, the grid viewport, the pager and the footer each
+ * own a fixed strip of the window. The grid is clipped to its viewport and vertically centred
+ * on the number of rows the viewport can hold, never on the number of cards on the current
+ * page, so switching pages can never move or clip the cards.
  */
 public final class ClickGuiScreen extends Screen {
-    private static final int SIDEBAR_WIDTH = 112;
-    private static final int HEADER_HEIGHT = 46;
-    private static final int FOOTER_HEIGHT = 22;
-    private static final int CARD_HEIGHT = 44;
-    private static final int CARD_GAP = 6;
-    private static final int PANEL_MIN_WIDTH = 480;
-    private static final int PANEL_MAX_WIDTH = 620;
-    private static final int PANEL_MIN_HEIGHT = 300;
-    private static final int PANEL_MAX_HEIGHT = 400;
+    private static final float SIDEBAR_WIDTH = 144.0F;
+    private static final float HEADER_HEIGHT = 46.0F;
+    private static final float FOOTER_HEIGHT = 24.0F;
+    private static final float CARD_HEIGHT = 44.0F;
+    private static final float CARD_GAP = 6.0F;
+    private static final float PANEL_MAX_WIDTH = 620.0F;
+    private static final float PANEL_MAX_HEIGHT = 404.0F;
+    private static final float GRID_HEADER_HEIGHT = 22.0F;
+    private static final float PAGER_HEIGHT = 16.0F;
+    private static final float PAGER_WIDTH = 16.0F;
+    private static final float TWO_COLUMN_THRESHOLD = 380.0F;
 
-    private static final int ROW_KEYBIND = 22;
-    private static final int ROW_BOOLEAN = 20;
-    private static final int ROW_SLIDER = 22;
-    private static final int ROW_COLOR = 32;
+    private static final float ROW_KEYBIND = 24.0F;
+    private static final float ROW_BOOLEAN = 22.0F;
+    private static final float ROW_SLIDER = 26.0F;
+    private static final float ROW_COLOR = 36.0F;
+
+    private static final float HUD_BUTTON_WIDTH = 50.0F;
+    private static final float HUD_BUTTON_HEIGHT = 18.0F;
+    private static final float BACK_WIDTH = 46.0F;
+    private static final float BACK_HEIGHT = 18.0F;
+    private static final float SWITCH_WIDTH = 26.0F;
+    private static final float SWITCH_HEIGHT = 14.0F;
+    private static final float SWITCH_MARGIN = 9.0F;
+    private static final float SWITCH_TOP = 9.0F;
+    private static final float SETTINGS_SWITCH_MARGIN = 34.0F;
+    private static final float SETTINGS_SWITCH_TOP = 4.0F;
 
     private final Animation layer = new Animation(20.0F, 1.0F);
 
@@ -65,32 +83,32 @@ public final class ClickGuiScreen extends Screen {
     private float panelY;
     private float panelWidth;
     private float panelHeight;
+    private float sidebarWidth;
     private float contentX;
     private float contentY;
     private float contentWidth;
     private float contentHeight;
-
-    private final List<Tab> tabs = new ArrayList<>();
-    private final List<Card> cards = new ArrayList<>();
-    private final List<Row> rows = new ArrayList<>();
-    private int pageCount = 1;
+    private float gridTop;
+    private float gridBottom;
+    private float gridY;
+    private float pagerY;
+    private float prevX;
+    private float nextX;
 
     private float searchX;
     private float searchY;
     private float searchWidth;
     private float searchHeight;
     private float hudButtonX;
-    private float hudButtonY = 0.0F;
-    private float hudButtonWidth = 52.0F;
-    private float hudButtonHeight = 18.0F;
+    private float hudButtonY;
     private float backX;
     private float backY;
-    private float backWidth = 44.0F;
-    private float backHeight = 16.0F;
-    private float prevX;
-    private float prevY;
-    private float nextX;
-    private float nextY;
+
+    private final List<Tab> tabs = new ArrayList<>();
+    private final List<Card> cards = new ArrayList<>();
+    private final List<Row> rows = new ArrayList<>();
+    private int pageCount = 1;
+    private int matchCount;
 
     private Setting dragSetting;
     private int dragChannel = -1;
@@ -121,32 +139,47 @@ public final class ClickGuiScreen extends Screen {
     /* --------------------------------------------------------------- layout */
 
     private void layout() {
-        this.panelWidth = MathHelper.clamp(this.width - 40, PANEL_MIN_WIDTH, PANEL_MAX_WIDTH);
-        this.panelHeight = MathHelper.clamp(this.height - 40, PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT);
+        float availableWidth = Math.max(220.0F, this.width - 32.0F);
+        float availableHeight = Math.max(180.0F, this.height - 32.0F);
+        this.panelWidth = Math.min(PANEL_MAX_WIDTH, availableWidth);
+        this.panelHeight = Math.min(PANEL_MAX_HEIGHT, availableHeight);
         this.panelX = (this.width - this.panelWidth) / 2.0F;
         this.panelY = (this.height - this.panelHeight) / 2.0F;
 
-        this.searchHeight = 18.0F;
-        this.searchWidth = 150.0F;
-        this.searchX = this.panelX + this.panelWidth - this.searchWidth - 14.0F - this.hudButtonWidth - 8.0F;
-        this.searchY = this.panelY + 14.0F;
-        this.hudButtonX = this.panelX + this.panelWidth - this.hudButtonWidth - 14.0F;
-        this.hudButtonY = this.panelY + 14.0F;
+        this.sidebarWidth = this.panelWidth < 380.0F ? 112.0F : SIDEBAR_WIDTH;
+        this.contentX = this.panelX + this.sidebarWidth + 14.0F;
+        this.contentY = this.panelY + HEADER_HEIGHT + 2.0F;
+        this.contentWidth = Math.max(40.0F, this.panelWidth - this.sidebarWidth - 28.0F);
+        this.contentHeight = Math.max(80.0F, this.panelHeight - HEADER_HEIGHT - FOOTER_HEIGHT - 10.0F);
 
-        this.contentX = this.panelX + SIDEBAR_WIDTH + 12.0F;
-        this.contentY = this.panelY + HEADER_HEIGHT + 6.0F;
-        this.contentWidth = this.panelWidth - SIDEBAR_WIDTH - 24.0F;
-        this.contentHeight = this.panelHeight - HEADER_HEIGHT - FOOTER_HEIGHT - 12.0F;
+        this.searchHeight = 18.0F;
+        float titleSpace = this.panelWidth >= 430.0F ? 96.0F : 48.0F;
+        this.searchWidth = MathHelper.clamp(
+                this.panelWidth - 16.0F - HUD_BUTTON_WIDTH - 8.0F - 24.0F - titleSpace,
+                80.0F, 158.0F);
+        this.hudButtonX = this.panelX + this.panelWidth - 16.0F - HUD_BUTTON_WIDTH;
+        this.hudButtonY = this.panelY + 14.0F;
+        this.searchX = this.hudButtonX - 8.0F - this.searchWidth;
+        this.searchY = this.panelY + 14.0F;
+
+        this.backX = this.contentX;
+        this.backY = this.contentY;
+
+        // Band layout: header, fixed grid viewport, pager strip, footer strip.
+        this.pagerY = this.panelY + this.panelHeight - FOOTER_HEIGHT - PAGER_HEIGHT - 6.0F;
+        this.gridTop = this.contentY + GRID_HEADER_HEIGHT;
+        this.gridBottom = Math.max(this.gridTop + CARD_HEIGHT, this.pagerY - 6.0F);
+
+        this.prevX = this.contentX;
+        this.nextX = this.contentX + this.contentWidth - PAGER_WIDTH;
 
         this.tabs.clear();
         float tabY = this.panelY + HEADER_HEIGHT + 8.0F;
         for (Category value : Category.values()) {
-            this.tabs.add(new Tab(value, this.panelX + 8.0F, tabY, SIDEBAR_WIDTH - 16.0F, 28.0F));
+            this.tabs.add(new Tab(value, this.panelX + 8.0F, tabY, this.sidebarWidth - 16.0F, 28.0F));
             tabY += 32.0F;
         }
 
-        this.backX = this.contentX;
-        this.backY = this.contentY;
         layoutCards();
         layoutRows();
     }
@@ -154,18 +187,25 @@ public final class ClickGuiScreen extends Screen {
     private void layoutCards() {
         this.cards.clear();
         this.pageCount = 1;
+        this.matchCount = 0;
         if (this.settingsView) {
             return;
         }
 
         List<Module> matches = filtered();
-        int columns = this.contentWidth >= 360 ? 2 : 1;
+        this.matchCount = matches.size();
+        int columns = this.contentWidth >= TWO_COLUMN_THRESHOLD ? 2 : 1;
         float cardWidth = (this.contentWidth - (columns - 1) * CARD_GAP) / columns;
-        // Reserve the category header above the grid and the pager band below it.
-        int visibleRows = Math.max(1, (int) ((this.contentHeight - 48) / (CARD_HEIGHT + CARD_GAP)));
-        int pageSize = Math.max(1, visibleRows * columns);
+
+        int visibleRows = Math.max(1,
+                (int) ((this.gridBottom - this.gridTop + CARD_GAP) / (CARD_HEIGHT + CARD_GAP)));
+        int pageSize = visibleRows * columns;
         this.pageCount = Math.max(1, (matches.size() + pageSize - 1) / pageSize);
         this.page = MathHelper.clamp(this.page, 0, this.pageCount - 1);
+
+        // Centre the viewport-sized block, not the cards, so every page starts at the same y.
+        float blockHeight = visibleRows * CARD_HEIGHT + (visibleRows - 1) * CARD_GAP;
+        this.gridY = this.gridTop + Math.max(0.0F, (this.gridBottom - this.gridTop - blockHeight) / 2.0F);
 
         int start = this.page * pageSize;
         for (int i = 0; i < pageSize && start + i < matches.size(); i++) {
@@ -173,7 +213,7 @@ public final class ClickGuiScreen extends Screen {
             int column = index % columns;
             int row = index / columns;
             float x = this.contentX + column * (cardWidth + CARD_GAP);
-            float y = this.contentY + 18.0F + row * (CARD_HEIGHT + CARD_GAP);
+            float y = this.gridY + row * (CARD_HEIGHT + CARD_GAP);
             this.cards.add(new Card(matches.get(index), x, y, cardWidth, CARD_HEIGHT));
         }
     }
@@ -181,11 +221,15 @@ public final class ClickGuiScreen extends Screen {
     private void layoutRows() {
         this.rows.clear();
         if (!this.settingsView || this.selected == null) {
+            this.maxScroll = 0.0F;
+            this.scrollOffset = 0.0F;
             return;
         }
         float x = this.contentX;
-        float y = this.contentY + 28.0F;
+        float listTop = this.contentY + 30.0F;
         float width = this.contentWidth;
+        float y = listTop;
+
         this.rows.add(new Row(RowKind.KEYBIND, null, x, y, width, ROW_KEYBIND));
         y += ROW_KEYBIND + 2.0F;
         for (Setting setting : this.selected.getSettings()) {
@@ -206,9 +250,10 @@ public final class ClickGuiScreen extends Screen {
                 y += ROW_COLOR + 2.0F;
             }
         }
-        float contentTop = this.contentY + 28.0F;
-        float totalHeight = y - 2.0F - contentTop;
-        this.maxScroll = Math.max(0.0F, totalHeight - (this.contentHeight - 34.0F));
+
+        float totalHeight = Math.max(0.0F, y - 2.0F - listTop);
+        float viewport = Math.max(0.0F, this.contentHeight - 32.0F);
+        this.maxScroll = Math.max(0.0F, totalHeight - viewport);
         this.scrollOffset = MathHelper.clamp(this.scrollOffset, 0.0F, this.maxScroll);
     }
 
@@ -240,19 +285,23 @@ public final class ClickGuiScreen extends Screen {
         super.render(context, mouseX, mouseY, deltaTicks);
         TextRenderer textRenderer = this.client.textRenderer;
 
-        // Soft bloom behind the modal.
+        // Dim the world so the glass window reads as a modal.
+        context.fill(0, 0, this.width, this.height, ColorUtils.rgba(0x04040A, 120));
+
         RenderUtils.glow(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 14.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 26), 6, 10.0F);
-        RenderUtils.roundedRect(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 12.0F,
-                ColorUtils.rgba(0x0B0B12, 238));
-        RenderUtils.roundedBorder(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 12.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 55));
+                ColorUtils.rgba(ColorUtils.CYAN, 24), 4, 9.0F);
+        RenderUtils.roundedRect(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 13.0F,
+                ColorUtils.rgba(0x0B0B13, 244));
+        RenderUtils.roundedBorder(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 13.0F, 1.0F,
+                ColorUtils.rgba(ColorUtils.CYAN, 52));
+        RenderUtils.hairline(context, this.panelX + 28.0F, this.panelY + 1.2F, this.panelWidth - 56.0F,
+                ColorUtils.rgba(0xFFFFFF, 30));
 
         renderHeader(context, textRenderer, mouseX, mouseY);
         renderSidebar(context, textRenderer, mouseX, mouseY);
 
         float eased = this.layer.get();
-        float offset = (1.0F - eased) * 8.0F;
+        float offset = (1.0F - eased) * 10.0F;
         this.layerOffset = offset;
         if (this.settingsView) {
             renderSettings(context, textRenderer, mouseX, mouseY, offset);
@@ -264,129 +313,213 @@ public final class ClickGuiScreen extends Screen {
     }
 
     private void renderHeader(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
-        RenderUtils.text(context, textRenderer, "zNova", this.panelX + 16.0F, this.panelY + 12.0F, 0xFFF2FBFF, false);
-        RenderUtils.roundedRect(context, this.panelX + 16.0F, this.panelY + 25.0F, 12.0F, 1.5F, 0.75F,
-                ColorUtils.rgba(ColorUtils.CYAN, 210));
+        RenderUtils.text(context, textRenderer, "zNova", this.panelX + 16.0F, this.panelY + 11.0F, 0xFFF7FDFF, false);
+        if (this.panelWidth >= 430.0F) {
+            float wordmarkWidth = textRenderer.getWidth("zNova");
+            RenderUtils.text(context, textRenderer, "CLIENT", this.panelX + 21.0F + wordmarkWidth,
+                    this.panelY + 13.0F, ColorUtils.rgba(0x6C7787, 210), false);
+        }
+        RenderUtils.roundedRect(context, this.panelX + 16.0F, this.panelY + 24.0F, 14.0F, 1.5F, 0.75F,
+                ColorUtils.rgba(ColorUtils.CYAN, 220));
 
         boolean searchHover = isInside(mouseX, mouseY, this.searchX, this.searchY, this.searchWidth, this.searchHeight);
         RenderUtils.roundedRect(context, this.searchX, this.searchY, this.searchWidth, this.searchHeight, 6.0F,
-                ColorUtils.rgba(0xFFFFFF, searchHover || this.searchFocused ? 22 : 12));
+                ColorUtils.rgba(0xFFFFFF, this.searchFocused ? 20 : searchHover ? 16 : 9));
         RenderUtils.roundedBorder(context, this.searchX, this.searchY, this.searchWidth, this.searchHeight, 6.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, this.searchFocused ? 120 : 40));
-        String field = this.query.isEmpty() && !this.searchFocused ? "Search modules..." : this.query + (this.searchFocused ? "_" : "");
-        RenderUtils.text(context, textRenderer, field, this.searchX + 7.0F, this.searchY + 5.0F,
-                ColorUtils.rgba(this.query.isEmpty() && !this.searchFocused ? 0x7C8797 : 0xF2FBFF, 230), false);
+                ColorUtils.rgba(ColorUtils.CYAN, this.searchFocused ? 135 : searchHover ? 70 : 32));
 
-        boolean hudHover = isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY, this.hudButtonWidth, this.hudButtonHeight);
-        RenderUtils.roundedRect(context, this.hudButtonX, this.hudButtonY, this.hudButtonWidth, this.hudButtonHeight, 5.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, hudHover ? 60 : 30));
-        RenderUtils.text(context, textRenderer, "HUD", this.hudButtonX + 15.0F, this.hudButtonY + 5.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 240), false);
+        String field;
+        int fieldColor;
+        if (this.query.isEmpty() && !this.searchFocused) {
+            field = "Search modules";
+            fieldColor = ColorUtils.rgba(0x7C8797, 230);
+        } else {
+            boolean caret = this.searchFocused && System.currentTimeMillis() / 500L % 2L == 0L;
+            field = this.query + (caret ? "|" : "");
+            fieldColor = 0xFFF2FBFF;
+        }
+        RenderUtils.text(context, textRenderer,
+                RenderUtils.fit(textRenderer, field, this.searchWidth - 16.0F),
+                this.searchX + 7.0F, this.searchY + 5.0F, fieldColor, false);
 
-        RenderUtils.hairline(context, this.panelX + 8.0F, this.panelY + HEADER_HEIGHT - 4.0F, this.panelWidth - 16.0F,
-                ColorUtils.rgba(0xFFFFFF, 18));
+        boolean hudHover = isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY,
+                HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT);
+        RenderUtils.roundedRect(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT, 5.0F,
+                ColorUtils.rgba(ColorUtils.CYAN, hudHover ? 58 : 26));
+        RenderUtils.roundedBorder(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT,
+                5.0F, 1.0F, ColorUtils.rgba(ColorUtils.CYAN, hudHover ? 150 : 60));
+        RenderUtils.textCentered(context, textRenderer, "HUD", this.hudButtonX + HUD_BUTTON_WIDTH / 2.0F,
+                this.hudButtonY + 5.0F, ColorUtils.rgba(ColorUtils.CYAN, 245), false);
+
+        RenderUtils.hairline(context, this.panelX + 8.0F, this.panelY + HEADER_HEIGHT - 2.0F,
+                this.panelWidth - 16.0F, ColorUtils.rgba(0xFFFFFF, 16));
     }
 
     private void renderSidebar(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
+        RenderUtils.roundedRect(context, this.panelX + this.sidebarWidth, this.panelY + HEADER_HEIGHT + 4.0F,
+                1.0F, this.panelHeight - HEADER_HEIGHT - FOOTER_HEIGHT - 12.0F, 0.5F,
+                ColorUtils.rgba(0xFFFFFF, 14));
+
         for (Tab tab : this.tabs) {
-            boolean active = tab.category == this.category && !this.settingsView;
+            boolean active = tab.category == this.category;
             boolean hover = isInside(mouseX, mouseY, tab.x, tab.y, tab.width, tab.height);
             if (active) {
-                RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 6.0F,
-                        ColorUtils.rgba(tab.category.getAccentColor(), 34));
-                RenderUtils.roundedRect(context, tab.x, tab.y + 6.0F, 2.0F, tab.height - 12.0F, 1.0F,
+                RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 7.0F,
+                        ColorUtils.rgba(tab.category.getAccentColor(), 32));
+                RenderUtils.roundedBorder(context, tab.x, tab.y, tab.width, tab.height, 7.0F, 1.0F,
+                        ColorUtils.rgba(tab.category.getAccentColor(), 80));
+                RenderUtils.roundedRect(context, tab.x + 3.0F, tab.y + 7.0F, 2.0F, tab.height - 14.0F, 1.0F,
                         tab.category.getAccentColor());
             } else if (hover) {
-                RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 6.0F, ColorUtils.rgba(0xFFFFFF, 10));
+                RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 7.0F,
+                        ColorUtils.rgba(0xFFFFFF, 10));
             }
 
-            RenderUtils.roundedRect(context, tab.x + 8.0F, tab.y + 6.0F, 16.0F, 16.0F, 4.0F,
-                    ColorUtils.rgba(tab.category.getAccentColor(), active ? 70 : 30));
-            RenderUtils.text(context, textRenderer, tab.category.getIcon(), tab.x + 13.0F, tab.y + 10.0F,
-                    tab.category.getAccentColor(), false);
-            RenderUtils.text(context, textRenderer, tab.category.getDisplayName(), tab.x + 30.0F, tab.y + 10.0F,
-                    ColorUtils.rgba(active ? 0xF2FBFF : 0x9AA5B5, 235), false);
+            // On a very narrow window the icon and count give way so the full name still fits.
+            boolean compact = tab.width < 108.0F;
+            float labelX = compact ? tab.x + 10.0F : tab.x + 31.0F;
+            if (!compact) {
+                RenderUtils.roundedRect(context, tab.x + 9.0F, tab.y + 6.0F, 16.0F, 16.0F, 4.0F,
+                        ColorUtils.rgba(tab.category.getAccentColor(), active ? 68 : 26));
+                RenderUtils.textCentered(context, textRenderer, tab.category.getIcon(), tab.x + 17.0F,
+                        tab.y + 10.0F, tab.category.getAccentColor(), false);
+            }
 
             int count = ZNovaClient.getModuleManager() == null ? 0
                     : ZNovaClient.getModuleManager().getModules(tab.category).size();
-            RenderUtils.text(context, textRenderer, String.valueOf(count),
-                    tab.x + tab.width - 6.0F - textRenderer.getWidth(String.valueOf(count)), tab.y + 10.0F,
-                    ColorUtils.rgba(0x6C7787, 200), false);
+            String countText = String.valueOf(count);
+            float countX = tab.x + tab.width - 8.0F - textRenderer.getWidth(countText);
+            // The label gets its own column that always ends before the count.
+            float labelEnd = compact ? tab.x + tab.width - 10.0F : countX - 6.0F;
+            String label = RenderUtils.fit(textRenderer, tab.category.getDisplayName(), labelEnd - labelX);
+            RenderUtils.text(context, textRenderer, label, labelX, tab.y + 10.0F,
+                    ColorUtils.rgba(active ? 0xF2FBFF : 0x9AA5B5, 235), false);
+            if (!compact) {
+                RenderUtils.text(context, textRenderer, countText, countX, tab.y + 10.0F,
+                        ColorUtils.rgba(active ? tab.category.getAccentColor() : 0x6C7787,
+                                active ? 230 : 190), false);
+            }
         }
     }
 
     private void renderGrid(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY, float offset) {
-        String header = this.query.isEmpty() ? this.category.getDisplayName() : "Search";
-        RenderUtils.text(context, textRenderer, header, this.contentX + offset, this.contentY, 0xFFF2FBFF, false);
+        String heading = this.query.isEmpty() ? this.category.getDisplayName() : "Search";
+        RenderUtils.text(context, textRenderer, heading, this.contentX + offset, this.contentY + 2.0F,
+                0xFFF7FDFF, false);
+        if (this.query.isEmpty()) {
+            String summary = this.matchCount == 1 ? "1 module" : this.matchCount + " modules";
+            RenderUtils.text(context, textRenderer, summary,
+                    this.contentX + this.contentWidth - textRenderer.getWidth(summary) + offset,
+                    this.contentY + 3.0F, ColorUtils.rgba(0x6C7787, 210), false);
+        }
+
+        context.enableScissor((int) Math.floor(this.contentX) - 2, (int) Math.floor(this.gridTop) - 2,
+                (int) Math.ceil(this.contentX + this.contentWidth) + 2, (int) Math.ceil(this.gridBottom) + 2);
 
         if (this.cards.isEmpty()) {
-            RenderUtils.text(context, textRenderer, this.query.isEmpty() ? "No modules in this category" : "No matches",
-                    this.contentX + offset, this.contentY + 24.0F, ColorUtils.rgba(0x7C8797, 220), false);
-            return;
+            String empty = this.query.isEmpty() ? "No modules in this category" : "No modules match \"" + this.query + "\"";
+            RenderUtils.textCentered(context, textRenderer,
+                    RenderUtils.fit(textRenderer, empty, this.contentWidth - 20.0F),
+                    this.contentX + this.contentWidth / 2.0F + offset, this.gridY + 18.0F,
+                    ColorUtils.rgba(0x7C8797, 220), false);
         }
 
         for (Card card : this.cards) {
-            boolean hover = isInside(mouseX, mouseY, card.x + offset, card.y, card.width, card.height);
-            RenderUtils.roundedRect(context, card.x + offset, card.y, card.width, card.height, 8.0F,
-                    ColorUtils.rgba(0xFFFFFF, hover ? 18 : 9));
-            if (card.module.isEnabled()) {
-                RenderUtils.roundedBorder(context, card.x + offset, card.y, card.width, card.height, 8.0F, 1.0F,
-                        ColorUtils.rgba(card.module.getCategory().getAccentColor(), 95));
+            float x = card.x + offset;
+            boolean hover = isInside(mouseX, mouseY, x, card.y, card.width, card.height);
+            float y = card.y;
+            boolean on = card.module.isEnabled();
+            int accent = card.module.getCategory().getAccentColor();
+
+            int fill = on
+                    ? ColorUtils.lerp(ColorUtils.rgba(0xFFFFFF, 12), ColorUtils.rgba(accent, 22), 0.55F)
+                    : ColorUtils.rgba(0xFFFFFF, hover ? 16 : 8);
+            RenderUtils.roundedRect(context, x, y, card.width, card.height, 9.0F, fill);
+            RenderUtils.roundedBorder(context, x, y, card.width, card.height, 9.0F, 1.0F,
+                    on ? ColorUtils.rgba(accent, hover ? 120 : 78) : ColorUtils.rgba(0xFFFFFF, hover ? 26 : 11));
+
+            if (on) {
+                RenderUtils.roundedRect(context, x + 1.0F, y + 12.0F, 2.0F, card.height - 24.0F, 1.0F,
+                        ColorUtils.rgba(accent, 230));
             }
 
-            float iconX = card.x + offset + 8.0F;
-            float iconY = card.y + 8.0F;
-            RenderUtils.roundedRect(context, iconX, iconY, 22.0F, 22.0F, 6.0F,
-                    ColorUtils.rgba(card.module.getCategory().getAccentColor(), card.module.isEnabled() ? 62 : 26));
-            RenderUtils.text(context, textRenderer, card.module.getCategory().getIcon(), iconX + 8.0F, iconY + 7.0F,
-                    card.module.getCategory().getAccentColor(), false);
+            float iconX = x + 9.0F;
+            float iconY = y + 9.0F;
+            RenderUtils.roundedRect(context, iconX, iconY, 24.0F, 24.0F, 7.0F,
+                    ColorUtils.rgba(accent, on ? 58 : 22));
+            RenderUtils.roundedBorder(context, iconX, iconY, 24.0F, 24.0F, 7.0F, 1.0F,
+                    ColorUtils.rgba(accent, on ? 95 : 32));
+            RenderUtils.textCentered(context, textRenderer, card.module.getCategory().getIcon(),
+                    iconX + 12.0F, iconY + 8.0F, accent, false);
 
-            float textX = iconX + 28.0F;
-            float switchWidth = 22.0F;
-            String key = card.module.getKeybind() == KeyNames.NONE
+            float textX = iconX + 30.0F;
+            float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
+            String keybind = card.module.getKeybind() == KeyNames.NONE
                     ? null : "[" + card.module.getKeybindName() + "]";
-            int keyWidth = key == null ? 0 : textRenderer.getWidth(key) + 8;
-            RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getName(), card.width - 28.0F - switchWidth - 18.0F),
-                    textX, card.y + 9.0F, 0xFFF2FBFF, false);
-            RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getDescription(),
-                            card.width - 28.0F - 12.0F - keyWidth),
-                    textX, card.y + 23.0F, ColorUtils.rgba(0x8B95A6, 215), false);
 
-            float switchX = card.x + offset + card.width - switchWidth - 8.0F;
-            float switchY = card.y + 11.0F;
-            drawSwitch(context, switchX, switchY, switchWidth, 10.0F, card.module.isEnabled());
+            RenderUtils.text(context, textRenderer,
+                    RenderUtils.fit(textRenderer, card.module.getName(), switchX - textX - 8.0F),
+                    textX, y + 8.0F, 0xFFF7FDFF, false);
+            RenderUtils.text(context, textRenderer,
+                    RenderUtils.fit(textRenderer, card.module.getDescription(), switchX - textX - 8.0F),
+                    textX, y + 21.0F, ColorUtils.rgba(0x8B95A6, 215), false);
 
-            if (key != null) {
-                RenderUtils.text(context, textRenderer, key,
-                        switchX - textRenderer.getWidth(key) - 6.0F, card.y + 24.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 180), false);
+            if (keybind != null) {
+                RenderUtils.text(context, textRenderer, keybind, textX, y + 32.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 200), false);
             }
+
+            drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, on);
         }
 
-        if (this.pageCount > 1) {
-            this.prevX = this.contentX;
-            this.prevY = this.panelY + this.panelHeight - FOOTER_HEIGHT - 14.0F;
-            this.nextX = this.contentX + this.contentWidth - 14.0F;
-            this.nextY = this.prevY;
-            RenderUtils.text(context, textRenderer, "<", this.prevX, this.prevY, ColorUtils.rgba(0xC3D2E0, 200), false);
-            RenderUtils.text(context, textRenderer, ">", this.nextX, this.prevY, ColorUtils.rgba(0xC3D2E0, 200), false);
-            RenderUtils.text(context, textRenderer, (this.page + 1) + "/" + this.pageCount,
-                    this.prevX + 14.0F, this.prevY, ColorUtils.rgba(0x7C8797, 200), false);
-        } else {
-            this.prevX = -100.0F;
-            this.nextX = -100.0F;
+        context.disableScissor();
+        renderPager(context, textRenderer, mouseX, mouseY);
+    }
+
+    private void renderPager(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
+        if (this.pageCount <= 1) {
+            return;
         }
+        boolean prevHover = isInside(mouseX, mouseY, this.prevX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT);
+        boolean nextHover = isInside(mouseX, mouseY, this.nextX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT);
+        drawPagerChip(context, textRenderer, this.prevX, "<", this.page > 0, prevHover);
+        drawPagerChip(context, textRenderer, this.nextX, ">", this.page < this.pageCount - 1, nextHover);
+
+        String label = (this.page + 1) + " / " + this.pageCount;
+        RenderUtils.textCentered(context, textRenderer, label, this.contentX + this.contentWidth / 2.0F,
+                this.pagerY + 4.0F, ColorUtils.rgba(0x9AA5B5, 230), false);
+    }
+
+    private void drawPagerChip(DrawContext context, TextRenderer textRenderer, float x, String glyph,
+                               boolean enabled, boolean hover) {
+        if (enabled) {
+            RenderUtils.roundedRect(context, x, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT, 4.0F,
+                    ColorUtils.rgba(0xFFFFFF, hover ? 24 : 11));
+            RenderUtils.roundedBorder(context, x, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT, 4.0F, 1.0F,
+                    ColorUtils.rgba(ColorUtils.CYAN, hover ? 110 : 34));
+        }
+        int color = enabled ? (hover ? 0xFFF2FBFF : 0xFFC3D2E0) : 0xFF4C5563;
+        RenderUtils.textCentered(context, textRenderer, glyph, x + PAGER_WIDTH / 2.0F,
+                this.pagerY + 4.0F, color, false);
     }
 
     private void drawSwitch(DrawContext context, float x, float y, float width, float height, boolean on) {
+        if (on) {
+            RenderUtils.glow(context, x, y, width, height, height / 2.0F,
+                    ColorUtils.rgba(ColorUtils.CYAN, 90), 2, 2.5F);
+        }
         RenderUtils.roundedRect(context, x, y, width, height, height / 2.0F,
-                on ? ColorUtils.rgba(ColorUtils.CYAN, 150) : ColorUtils.rgba(0xFFFFFF, 26));
-        float knob = height - 3.0F;
-        float knobX = on ? x + width - knob - 1.5F : x + 1.5F;
-        RenderUtils.roundedRect(context, knobX, y + 1.5F, knob, knob, knob / 2.0F,
-                on ? 0xFF0A0A0F : 0xFF9AA5B5);
+                on ? ColorUtils.rgba(ColorUtils.CYAN, 165) : ColorUtils.rgba(0xFFFFFF, 26));
+        if (!on) {
+            RenderUtils.roundedBorder(context, x, y, width, height, height / 2.0F, 1.0F,
+                    ColorUtils.rgba(0xFFFFFF, 24));
+        }
+        float knob = height - 4.0F;
+        float knobX = on ? x + width - knob - 2.0F : x + 2.0F;
+        RenderUtils.roundedRect(context, knobX, y + 2.0F, knob, knob, knob / 2.0F,
+                on ? 0xFF06131A : 0xFFC7D2DE);
+        RenderUtils.roundedRect(context, knobX + knob * 0.25F, y + 2.0F + knob * 0.18F,
+                knob * 0.4F, knob * 0.3F, knob * 0.15F, ColorUtils.rgba(0xFFFFFF, on ? 70 : 45));
     }
 
     private void renderSettings(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY, float offset) {
@@ -394,28 +527,35 @@ public final class ClickGuiScreen extends Screen {
             return;
         }
 
-        boolean backHover = isInside(mouseX, mouseY, this.backX, this.backY, this.backWidth, this.backHeight);
-        RenderUtils.roundedRect(context, this.backX, this.backY, this.backWidth, this.backHeight, 4.0F,
-                ColorUtils.rgba(0xFFFFFF, backHover ? 20 : 10));
-        RenderUtils.text(context, textRenderer, "< Back", this.backX + 6.0F, this.backY + 4.0F,
-                ColorUtils.rgba(0xC3D2E0, 230), false);
+        boolean backHover = isInside(mouseX, mouseY, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT);
+        RenderUtils.roundedRect(context, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT, 5.0F,
+                ColorUtils.rgba(0xFFFFFF, backHover ? 22 : 10));
+        RenderUtils.roundedBorder(context, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT, 5.0F, 1.0F,
+                ColorUtils.rgba(ColorUtils.CYAN, backHover ? 110 : 40));
+        RenderUtils.text(context, textRenderer, "< Back", this.backX + 7.0F, this.backY + 5.0F,
+                ColorUtils.rgba(0xC3D2E0, 235), false);
 
-        RenderUtils.text(context, textRenderer, this.selected.getName(), this.contentX + 54.0F, this.contentY + 2.0F,
-                0xFFF2FBFF, false);
-        RenderUtils.text(context, textRenderer, this.selected.getCategory().getDisplayName(),
-                this.contentX + 54.0F + textRenderer.getWidth(this.selected.getName()) + 8.0F, this.contentY + 3.0F,
-                ColorUtils.rgba(this.selected.getCategory().getAccentColor(), 200), false);
+        String category = this.selected.getCategory().getDisplayName();
+        float titleX = this.contentX + 56.0F;
+        float categoryWidth = textRenderer.getWidth(category);
+        float nameWidth = this.contentWidth - 56.0F - categoryWidth - 16.0F;
+        RenderUtils.text(context, textRenderer,
+                RenderUtils.fit(textRenderer, this.selected.getName(), nameWidth),
+                titleX, this.contentY + 5.0F, 0xFFF7FDFF, false);
+        RenderUtils.text(context, textRenderer, category,
+                this.contentX + this.contentWidth - categoryWidth, this.contentY + 6.0F,
+                ColorUtils.rgba(this.selected.getCategory().getAccentColor(), 220), false);
 
-        RenderUtils.hairline(context, this.contentX, this.contentY + 20.0F, this.contentWidth,
+        RenderUtils.hairline(context, this.contentX, this.contentY + 24.0F, this.contentWidth,
                 ColorUtils.rgba(0xFFFFFF, 16));
 
-        float listTop = this.contentY + 22.0F;
-        float listBottom = this.contentY + this.contentHeight;
-        context.enableScissor((int) this.contentX, (int) listTop,
-                (int) (this.contentX + this.contentWidth), (int) listBottom);
+        float listTop = this.contentY + 30.0F;
+        float listBottom = this.contentY + this.contentHeight - 2.0F;
+        context.enableScissor((int) Math.floor(this.contentX) - 2, (int) Math.floor(listTop) - 2,
+                (int) Math.ceil(this.contentX + this.contentWidth) + 2, (int) Math.ceil(listBottom) + 2);
         for (Row row : this.rows) {
             float rowY = row.y - this.scrollOffset;
-            if (rowY + row.height < listTop || rowY > listBottom) {
+            if (rowY + row.height < listTop - 2.0F || rowY > listBottom + 2.0F) {
                 continue;
             }
             renderRow(context, textRenderer, row, mouseX, mouseY, offset, this.scrollOffset);
@@ -423,12 +563,13 @@ public final class ClickGuiScreen extends Screen {
         context.disableScissor();
 
         if (this.maxScroll > 0.0F) {
-            float trackHeight = this.contentHeight - 34.0F;
-            float thumbHeight = Math.max(14.0F, trackHeight * trackHeight / (trackHeight + this.maxScroll));
-            float thumbY = this.contentY + 28.0F
-                    + (trackHeight - thumbHeight) * (this.scrollOffset / this.maxScroll);
-            RenderUtils.roundedRect(context, this.contentX + this.contentWidth - 2.0F, thumbY, 2.0F, thumbHeight, 1.0F,
-                    ColorUtils.rgba(0xFFFFFF, 45));
+            float trackHeight = listBottom - listTop;
+            float thumbHeight = Math.max(18.0F, trackHeight * trackHeight / (trackHeight + this.maxScroll));
+            float thumbY = listTop + (trackHeight - thumbHeight) * (this.scrollOffset / this.maxScroll);
+            RenderUtils.roundedRect(context, this.contentX + this.contentWidth - 2.0F, listTop, 2.0F, trackHeight,
+                    1.0F, ColorUtils.rgba(0xFFFFFF, 12));
+            RenderUtils.roundedRect(context, this.contentX + this.contentWidth - 2.0F, thumbY, 2.0F, thumbHeight,
+                    1.0F, ColorUtils.rgba(ColorUtils.CYAN, 110));
         }
     }
 
@@ -439,102 +580,132 @@ public final class ClickGuiScreen extends Screen {
         float width = row.width;
         boolean hover = isInside(mouseX, mouseY, x, y, width, row.height);
         if (hover) {
-            RenderUtils.roundedRect(context, x, y, width, row.height, 5.0F, ColorUtils.rgba(0xFFFFFF, 10));
+            RenderUtils.roundedRect(context, x, y, width, row.height, 5.0F, ColorUtils.rgba(0xFFFFFF, 9));
         }
 
         switch (row.kind) {
             case KEYBIND -> {
-                RenderUtils.text(context, textRenderer, "Keybind", x + 8.0F, y + 7.0F, ColorUtils.rgba(0xC3D2E0, 230), false);
+                RenderUtils.text(context, textRenderer, "Keybind", x + 8.0F, y + 8.0F,
+                        ColorUtils.rgba(0xC3D2E0, 235), false);
                 boolean listening = this.selected.isListeningForBind();
                 String value = listening ? "Press a key..." : this.selected.getKeybindName();
-                float chip = textRenderer.getWidth(value) + 10.0F;
+                float chip = textRenderer.getWidth(value) + 12.0F;
                 float chipX = x + width - chip - 8.0F;
-                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 14.0F, 4.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, listening ? 55 : 28));
-                RenderUtils.text(context, textRenderer, value, chipX + 5.0F, y + 7.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 240), false);
+                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 16.0F, 4.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, listening ? 55 : 24));
+                RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 16.0F, 4.0F, 1.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, listening ? 140 : 45));
+                RenderUtils.text(context, textRenderer, value, chipX + 6.0F, y + 8.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 245), false);
             }
             case BOOLEAN -> {
                 BooleanSetting setting = (BooleanSetting) row.setting;
-                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 6.0F,
-                        ColorUtils.rgba(0xC3D2E0, 230), false);
-                drawSwitch(context, x + width - 30.0F, y + 5.0F, 22.0F, 10.0F, setting.getValue());
+                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 7.0F,
+                        ColorUtils.rgba(0xC3D2E0, 235), false);
+                drawSwitch(context, x + width - SETTINGS_SWITCH_MARGIN, y + SETTINGS_SWITCH_TOP,
+                        SWITCH_WIDTH, SWITCH_HEIGHT, setting.getValue());
             }
             case TEXT -> {
                 TextSetting setting = (TextSetting) row.setting;
-                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 6.0F,
-                        ColorUtils.rgba(0xC3D2E0, 230), false);
+                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 7.0F,
+                        ColorUtils.rgba(0xC3D2E0, 235), false);
                 boolean editing = this.editingText == setting;
-                String value = editing ? setting.getValue() + "_" : setting.getDisplayValue();
-                float chip = Math.min(width - 118.0F, textRenderer.getWidth(value) + 10.0F);
+                String value = editing ? setting.getValue() + "|" : setting.getDisplayValue();
+                float chip = Math.min(width - 124.0F, textRenderer.getWidth(value) + 12.0F);
                 float chipX = x + width - chip - 8.0F;
-                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 14.0F, 4.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, editing ? 55 : 30));
-                if (editing) {
-                    RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 14.0F, 4.0F, 1.0F,
-                            ColorUtils.rgba(ColorUtils.CYAN, 130));
-                }
+                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 15.0F, 4.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, editing ? 50 : 24));
+                RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 15.0F, 4.0F, 1.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, editing ? 140 : 40));
                 RenderUtils.text(context, textRenderer,
-                        RenderUtils.fit(textRenderer, value, chip - 10.0F), chipX + 5.0F, y + 7.0F,
+                        RenderUtils.fit(textRenderer, value, chip - 10.0F), chipX + 5.0F, y + 8.0F,
                         ColorUtils.rgba(ColorUtils.CYAN, 240), false);
             }
             case MODE -> {
                 ModeSetting setting = (ModeSetting) row.setting;
-                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 6.0F,
-                        ColorUtils.rgba(0xC3D2E0, 230), false);
+                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 7.0F,
+                        ColorUtils.rgba(0xC3D2E0, 235), false);
                 String value = setting.getValue();
-                float chip = textRenderer.getWidth(value) + 10.0F;
+                float chip = textRenderer.getWidth(value) + 12.0F;
                 float chipX = x + width - chip - 8.0F;
-                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 14.0F, 4.0F, ColorUtils.rgba(ColorUtils.CYAN, 30));
-                RenderUtils.text(context, textRenderer, value, chipX + 5.0F, y + 7.0F,
+                RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 15.0F, 4.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 24));
+                RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 15.0F, 4.0F, 1.0F,
+                        ColorUtils.rgba(ColorUtils.CYAN, 48));
+                RenderUtils.text(context, textRenderer, value, chipX + 6.0F, y + 8.0F,
                         ColorUtils.rgba(ColorUtils.CYAN, 240), false);
             }
             case SLIDER -> {
                 SliderSetting setting = (SliderSetting) row.setting;
                 RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 3.0F,
-                        ColorUtils.rgba(0xC3D2E0, 230), false);
+                        ColorUtils.rgba(0xC3D2E0, 235), false);
                 RenderUtils.text(context, textRenderer, setting.getDisplayValue(),
                         x + width - 8.0F - textRenderer.getWidth(setting.getDisplayValue()), y + 3.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 240), false);
-                drawSlider(context, x + 8.0F, y + 15.0F, width - 16.0F, setting.getRatio());
+                        ColorUtils.rgba(ColorUtils.CYAN, 245), false);
+                drawSlider(context, x + 8.0F, y + 17.0F, width - 16.0F, setting.getRatio());
             }
             case COLOR -> {
                 ColorSetting setting = (ColorSetting) row.setting;
-                RenderUtils.text(context, textRenderer, setting.getName(), x + 8.0F, y + 2.0F,
-                        ColorUtils.rgba(0xC3D2E0, 230), false);
-                RenderUtils.roundedRect(context, x + width - 30.0F, y + 2.0F, 22.0F, 10.0F, 3.0F, setting.getColor());
-                float labelY = y + 16.0F;
-                float trackWidth = (width - 24.0F) / 4.0F - 6.0F;
+                String hex = setting.getDisplayValue();
+                float swatchX = x + width - 32.0F;
+                RenderUtils.roundedRect(context, swatchX, y + 2.0F, 24.0F, 11.0F, 3.0F, setting.getColor());
+                RenderUtils.roundedBorder(context, swatchX, y + 2.0F, 24.0F, 11.0F, 3.0F, 1.0F,
+                        ColorUtils.rgba(0xFFFFFF, 45));
+                float hexWidth = textRenderer.getWidth(hex);
+                RenderUtils.text(context, textRenderer, hex, swatchX - hexWidth - 6.0F, y + 4.0F,
+                        ColorUtils.rgba(0x8B95A6, 210), false);
+                RenderUtils.text(context, textRenderer,
+                        RenderUtils.fit(textRenderer, setting.getName(), swatchX - (x + 8.0F) - hexWidth - 18.0F),
+                        x + 8.0F, y + 3.0F, ColorUtils.rgba(0xC3D2E0, 235), false);
+
+                float labelY = y + 17.0F;
                 String[] labels = {"R", "G", "B", "A"};
                 for (int channel = 0; channel < 4; channel++) {
-                    float channelX = x + 8.0F + channel * (trackWidth + 8.0F);
+                    float channelX = colorChannelX(x, width, channel);
                     RenderUtils.text(context, textRenderer, labels[channel], channelX, labelY,
                             ColorUtils.rgba(0x8B95A6, 220), false);
-                    drawSlider(context, channelX + 7.0F, labelY + 3.0F, trackWidth - 7.0F, setting.getChannelRatio(channel));
+                    drawSlider(context, channelX + 8.0F, labelY + 11.0F, colorTrackWidth(width) - 8.0F,
+                            setting.getChannelRatio(channel));
                 }
-                RenderUtils.text(context, textRenderer, setting.getDisplayValue(),
-                        x + width - 36.0F - textRenderer.getWidth(setting.getDisplayValue()), y + 2.0F,
-                        ColorUtils.rgba(0x8B95A6, 200), false);
             }
             default -> {
             }
         }
     }
 
+    private static float colorTrackWidth(float width) {
+        return Math.max(20.0F, (width - 24.0F) / 4.0F - 6.0F);
+    }
+
+    private static float colorChannelX(float x, float width, int channel) {
+        return x + 8.0F + channel * (colorTrackWidth(width) + 8.0F);
+    }
+
     private void drawSlider(DrawContext context, float x, float y, float width, float ratio) {
-        RenderUtils.roundedRect(context, x, y, width, 3.0F, 1.5F, ColorUtils.rgba(0xFFFFFF, 22));
-        if (ratio > 0.0F) {
-            RenderUtils.horizontalGradient(context, x, y, Math.max(3.0F, width * ratio), 3.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, 235), ColorUtils.rgba(ColorUtils.VIOLET, 235));
+        float clamped = MathHelper.clamp(ratio, 0.0F, 1.0F);
+        RenderUtils.roundedRect(context, x, y, width, 4.0F, 2.0F, ColorUtils.rgba(0xFFFFFF, 20));
+        RenderUtils.roundedBorder(context, x, y, width, 4.0F, 2.0F, 1.0F, ColorUtils.rgba(0xFFFFFF, 16));
+        float filled = width * clamped;
+        if (filled > 1.0F) {
+            RenderUtils.roundedHorizontalGradient(context, x, y, Math.max(4.0F, filled), 4.0F, 2.0F,
+                    ColorUtils.rgba(ColorUtils.CYAN, 245), ColorUtils.rgba(ColorUtils.VIOLET, 245));
         }
-        RenderUtils.roundedRect(context, x + width * ratio - 2.0F, y - 2.0F, 4.0F, 7.0F, 2.0F, 0xFF00F0FF);
+        float knobX = x + filled;
+        RenderUtils.circle(context, knobX, y + 2.0F, 3.5F, 0xFFF7FDFF);
+        RenderUtils.circle(context, knobX, y + 2.0F, 2.0F, 0xFF00D8E8);
     }
 
     private void renderFooter(DrawContext context, TextRenderer textRenderer) {
+        String hint = "RSHIFT closes";
+        float hintWidth = textRenderer.getWidth(hint);
+        float hintX = this.panelX + this.panelWidth - 16.0F - hintWidth;
+        String footer = "zNova - singleplayer and quality-of-life tweaks";
         RenderUtils.text(context, textRenderer,
-                "zNova QoL & Visual Utility Mod - singleplayer & quality-of-life only, not a cheat client.",
-                this.panelX + 16.0F, this.panelY + this.panelHeight - 14.0F,
-                ColorUtils.rgba(0x6C7787, 170), false);
+                RenderUtils.fit(textRenderer, footer, hintX - (this.panelX + 16.0F) - 12.0F),
+                this.panelX + 16.0F, this.panelY + this.panelHeight - 11.0F,
+                ColorUtils.rgba(0x6C7787, 190), false);
+        RenderUtils.text(context, textRenderer, hint, hintX, this.panelY + this.panelHeight - 11.0F,
+                ColorUtils.rgba(0x6C7787, 180), false);
     }
 
     /* ---------------------------------------------------------------- input */
@@ -542,36 +713,36 @@ public final class ClickGuiScreen extends Screen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         layout();
-        this.editingText = null;
         double mouseX = click.x();
         double mouseY = click.y();
         int button = click.button();
 
+        boolean insideSearch = isInside(mouseX, mouseY, this.searchX, this.searchY, this.searchWidth, this.searchHeight);
+        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && insideSearch) {
+            this.searchFocused = true;
+            this.editingText = null;
+            return true;
+        }
+        if (!insideSearch) {
+            this.searchFocused = false;
+        }
+        this.editingText = null;
+
         if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                && isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY, this.hudButtonWidth, this.hudButtonHeight)) {
+                && isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT)) {
             ConfigManager.save();
             this.client.setScreen(new HudEditorScreen());
             return true;
         }
 
-        if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-                && isInside(mouseX, mouseY, this.searchX, this.searchY, this.searchWidth, this.searchHeight)) {
-            this.searchFocused = !this.searchFocused;
-            return true;
-        }
-
         if (this.settingsView) {
-            if (isInside(mouseX, mouseY, this.backX, this.backY, this.backWidth, this.backHeight)) {
-                this.settingsView = false;
-                this.selected = null;
-                this.editingText = null;
-                this.scrollOffset = 0.0F;
-                this.layer.snapTo(0.0F);
-                this.layer.setTarget(1.0F);
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+                    && isInside(mouseX, mouseY, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT)) {
+                closeSettings();
                 return true;
             }
-            float listTop = this.contentY + 22.0F;
-            float listBottom = this.contentY + this.contentHeight;
+            float listTop = this.contentY + 30.0F;
+            float listBottom = this.contentY + this.contentHeight - 2.0F;
             for (Row row : this.rows) {
                 float rowY = row.y - this.scrollOffset;
                 if (rowY + row.height < listTop || rowY > listBottom) {
@@ -590,6 +761,9 @@ public final class ClickGuiScreen extends Screen {
             if (isInside(mouseX, mouseY, tab.x, tab.y, tab.width, tab.height)) {
                 this.category = tab.category;
                 this.page = 0;
+                this.query = "";
+                this.layer.snapTo(0.0F);
+                this.layer.setTarget(1.0F);
                 return true;
             }
         }
@@ -598,27 +772,25 @@ public final class ClickGuiScreen extends Screen {
             if (!isInside(mouseX, mouseY, card.x + this.layerOffset, card.y, card.width, card.height)) {
                 continue;
             }
-            float switchX = card.x + this.layerOffset + card.width - 30.0F;
-            boolean onSwitch = mouseX >= switchX && mouseX <= switchX + 26.0F;
+            float switchX = card.x + this.layerOffset + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
+            boolean onSwitch = mouseX >= switchX - 4.0F && mouseX <= switchX + SWITCH_WIDTH + 4.0F
+                    && mouseY >= card.y + SWITCH_TOP - 4.0F && mouseY <= card.y + SWITCH_TOP + SWITCH_HEIGHT + 4.0F;
             if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT || onSwitch) {
                 card.module.toggle();
             } else {
-                this.selected = card.module;
-                this.settingsView = true;
-                this.editingText = null;
-                this.scrollOffset = 0.0F;
-                this.layer.snapTo(0.0F);
-                this.layer.setTarget(1.0F);
+                openSettings(card.module);
             }
             return true;
         }
 
         if (this.pageCount > 1) {
-            if (isInside(mouseX, mouseY, this.prevX, this.prevY - 2.0F, 10.0F, 12.0F)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+                    && isInside(mouseX, mouseY, this.prevX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT)) {
                 this.page = Math.max(0, this.page - 1);
                 return true;
             }
-            if (isInside(mouseX, mouseY, this.nextX, this.nextY - 2.0F, 10.0F, 12.0F)) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT
+                    && isInside(mouseX, mouseY, this.nextX, this.pagerY, PAGER_WIDTH, PAGER_HEIGHT)) {
                 this.page = Math.min(this.pageCount - 1, this.page + 1);
                 return true;
             }
@@ -627,10 +799,35 @@ public final class ClickGuiScreen extends Screen {
         return super.mouseClicked(click, doubled);
     }
 
+    private void openSettings(Module module) {
+        this.selected = module;
+        this.category = module.getCategory();
+        this.settingsView = true;
+        this.editingText = null;
+        this.scrollOffset = 0.0F;
+        this.layer.snapTo(0.0F);
+        this.layer.setTarget(1.0F);
+    }
+
+    private void closeSettings() {
+        this.settingsView = false;
+        this.selected = null;
+        this.editingText = null;
+        this.scrollOffset = 0.0F;
+        this.layer.snapTo(0.0F);
+        this.layer.setTarget(1.0F);
+    }
+
     private void handleRowClick(Row row, double mouseX, int button, float offset) {
         float baseX = row.x + offset;
         switch (row.kind) {
-            case KEYBIND -> this.selected.setListeningForBind(!this.selected.isListeningForBind());
+            case KEYBIND -> {
+                if (!this.selected.isListeningForBind()
+                        && ZNovaClient.getModuleManager() != null) {
+                    ZNovaClient.getModuleManager().clearKeybindListening();
+                }
+                this.selected.setListeningForBind(!this.selected.isListeningForBind());
+            }
             case TEXT -> this.editingText = (TextSetting) row.setting;
             case BOOLEAN -> ((BooleanSetting) row.setting).toggle();
             case MODE -> {
@@ -650,14 +847,14 @@ public final class ClickGuiScreen extends Screen {
             }
             case COLOR -> {
                 ColorSetting setting = (ColorSetting) row.setting;
-                float trackWidth = (row.width - 24.0F) / 4.0F - 6.0F;
+                float trackWidth = colorTrackWidth(row.width) - 8.0F;
                 for (int channel = 0; channel < 4; channel++) {
-                    float channelX = baseX + 8.0F + channel * (trackWidth + 8.0F) + 7.0F;
-                    if (mouseX >= channelX - 3.0F && mouseX <= channelX + trackWidth - 7.0F + 3.0F) {
+                    float channelX = colorChannelX(baseX, row.width, channel) + 8.0F;
+                    if (mouseX >= channelX - 4.0F && mouseX <= channelX + trackWidth + 4.0F) {
                         this.dragSetting = setting;
                         this.dragChannel = channel;
                         this.dragTrackX = channelX;
-                        this.dragTrackWidth = trackWidth - 7.0F;
+                        this.dragTrackWidth = trackWidth;
                         applyDrag(mouseX);
                         return;
                     }
@@ -682,7 +879,7 @@ public final class ClickGuiScreen extends Screen {
         if (this.settingsView && this.selected != null && this.maxScroll > 0.0F
                 && isInside(mouseX, mouseY, this.contentX, this.contentY, this.contentWidth, this.contentHeight)) {
             this.scrollOffset = MathHelper.clamp(
-                    this.scrollOffset - (float) verticalAmount * 16.0F, 0.0F, this.maxScroll);
+                    this.scrollOffset - (float) verticalAmount * 18.0F, 0.0F, this.maxScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
@@ -762,6 +959,7 @@ public final class ClickGuiScreen extends Screen {
             if (key == GLFW.GLFW_KEY_BACKSPACE) {
                 if (!this.query.isEmpty()) {
                     this.query = this.query.substring(0, this.query.length() - 1);
+                    this.page = 0;
                 }
                 return true;
             }
@@ -771,22 +969,30 @@ public final class ClickGuiScreen extends Screen {
             }
             if (key == GLFW.GLFW_KEY_SPACE) {
                 this.query += " ";
+                this.page = 0;
                 return true;
             }
             if (key >= GLFW.GLFW_KEY_A && key <= GLFW.GLFW_KEY_Z) {
                 this.query += (char) ('a' + (key - GLFW.GLFW_KEY_A));
+                this.page = 0;
                 return true;
             }
             if (key >= GLFW.GLFW_KEY_0 && key <= GLFW.GLFW_KEY_9) {
                 this.query += (char) ('0' + (key - GLFW.GLFW_KEY_0));
+                this.page = 0;
                 return true;
             }
         }
 
-        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT || key == GLFW.GLFW_KEY_ESCAPE) {
+        // RSHIFT always leaves the whole GUI, ESC backs out one layer.
+        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT) {
+            ConfigManager.save();
+            this.client.setScreen(null);
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE) {
             if (this.settingsView) {
-                this.settingsView = false;
-                this.selected = null;
+                closeSettings();
                 return true;
             }
             ConfigManager.save();
@@ -841,5 +1047,4 @@ public final class ClickGuiScreen extends Screen {
     private static boolean isInside(double mouseX, double mouseY, float x, float y, float width, float height) {
         return mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
     }
-
 }

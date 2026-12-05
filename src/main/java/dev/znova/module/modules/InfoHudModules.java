@@ -2,18 +2,17 @@ package dev.znova.module.modules;
 
 import dev.znova.hud.HudModule;
 import dev.znova.module.Category;
+import dev.znova.util.ClickTracker;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.RenderUtils;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.Locale;
 
 /**
@@ -74,50 +73,31 @@ public final class InfoHudModules {
         }
     }
 
+    /**
+     * Live CPS from raw mouse presses.
+     * <p>
+     * Counting is done by {@link ClickTracker}, which is fed from the GLFW button callback
+     * and keeps a one-second timestamp queue per button. There is no tick sampling here, so
+     * fast click methods are reported accurately instead of being rounded down to 20 CPS.
+     */
     public static final class Cps extends TextHud {
-        private final Deque<Long> leftClicks = new ArrayDeque<>();
-        private final Deque<Long> rightClicks = new ArrayDeque<>();
-        private boolean leftDown;
-        private boolean rightDown;
-
         public Cps() {
-            super("CPS", "Clicks per second for both mouse buttons.");
-        }
-
-        @Override
-        public void onTick() {
-            if (mc.currentScreen != null) {
-                this.leftDown = false;
-                this.rightDown = false;
-                return;
-            }
-            long now = System.currentTimeMillis();
-            boolean left = mc.options.attackKey.isPressed();
-            boolean right = mc.options.useKey.isPressed();
-            if (left && !this.leftDown) {
-                this.leftClicks.addLast(now);
-            }
-            if (right && !this.rightDown) {
-                this.rightClicks.addLast(now);
-            }
-            this.leftDown = left;
-            this.rightDown = right;
-            trim(this.leftClicks, now);
-            trim(this.rightClicks, now);
-        }
-
-        private static void trim(Deque<Long> clicks, long now) {
-            while (!clicks.isEmpty() && now - clicks.peekFirst() > 1000L) {
-                clicks.removeFirst();
-            }
+            super("CPS", "Left and right clicks per second, captured from raw mouse input.");
         }
 
         @Override
         protected String getText() {
-            long now = System.currentTimeMillis();
-            trim(this.leftClicks, now);
-            trim(this.rightClicks, now);
-            return "CPS " + this.leftClicks.size() + " / " + this.rightClicks.size();
+            return "CPS " + ClickTracker.getLeftCps() + " / " + ClickTracker.getRightCps();
+        }
+
+        @Override
+        public void onDisable() {
+            ClickTracker.reset();
+        }
+
+        @Override
+        public void onDisconnect() {
+            ClickTracker.reset();
         }
     }
 
@@ -148,43 +128,135 @@ public final class InfoHudModules {
         }
     }
 
+    /**
+     * WASD and mouse indicators.
+     * <p>
+     * Movement labels are read from the player's live key bindings through
+     * {@link KeyBinding#getBoundKeyLocalizedText()}, so rebinding Forward to {@code G} makes
+     * the box show {@code G}. The two mouse buttons use fixed LMB/RMB labels and split the
+     * full A-S-D row width between them, which keeps the block symmetrical.
+     */
     public static final class Keystrokes extends HudModule {
-        private static final int KEY = 15;
+        private static final int KEY = 18;
         private static final int GAP = 2;
 
         public Keystrokes() {
-            super("Keystrokes", Category.INFORMATION, "Live WASD and mouse button indicators.");
+            super("Keystrokes", Category.INFORMATION, "Live movement and mouse button indicators using your own keybinds.");
         }
 
-        @Override
-        protected int getContentWidth() {
+        private static int rowWidth() {
             return KEY * 3 + GAP * 2;
         }
 
         @Override
+        protected int getContentWidth() {
+            return rowWidth();
+        }
+
+        @Override
         protected int getContentHeight() {
-            return KEY * 4 + GAP * 3;
+            return KEY * 3 + GAP * 2;
         }
 
         @Override
         protected void renderContent(DrawContext context, TextRenderer textRenderer, int x, int y) {
-            drawKey(context, textRenderer, x + KEY + GAP, y, "W", mc.options.forwardKey.isPressed());
-            int row = y + KEY + GAP;
-            drawKey(context, textRenderer, x, row, "A", mc.options.leftKey.isPressed());
-            drawKey(context, textRenderer, x + KEY + GAP, row, "S", mc.options.backKey.isPressed());
-            drawKey(context, textRenderer, x + (KEY + GAP) * 2, row, "D", mc.options.rightKey.isPressed());
-            int mouseRow = row + KEY + GAP;
-            drawKey(context, textRenderer, x, mouseRow, "L", mc.options.attackKey.isPressed());
-            drawKey(context, textRenderer, x + KEY + GAP, mouseRow, "R", mc.options.useKey.isPressed());
+            if (mc.options == null) {
+                return;
+            }
+            float width = rowWidth();
+            float topRow = y;
+            float middleRow = y + KEY + GAP;
+            float mouseRow = middleRow + KEY + GAP;
+
+            drawKey(context, textRenderer, x + KEY + GAP, topRow, KEY,
+                    keyName(mc.options.forwardKey), isDown(mc.options.forwardKey));
+            drawKey(context, textRenderer, x, middleRow, KEY,
+                    keyName(mc.options.leftKey), isDown(mc.options.leftKey));
+            drawKey(context, textRenderer, x + KEY + GAP, middleRow, KEY,
+                    keyName(mc.options.backKey), isDown(mc.options.backKey));
+            drawKey(context, textRenderer, x + (KEY + GAP) * 2.0F, middleRow, KEY,
+                    keyName(mc.options.rightKey), isDown(mc.options.rightKey));
+
+            // The two mouse keys share the movement row width, flush with its two edges.
+            float mouseWidth = (width - GAP) / 2.0F;
+            drawKey(context, textRenderer, x, mouseRow, mouseWidth, "LMB", isDown(mc.options.attackKey));
+            drawKey(context, textRenderer, x + width - mouseWidth, mouseRow, mouseWidth,
+                    "RMB", isDown(mc.options.useKey));
         }
 
-        private void drawKey(DrawContext context, TextRenderer textRenderer, int x, int y, String label, boolean down) {
-            int fill = down ? ColorUtils.rgba(ColorUtils.CYAN, 160) : ColorUtils.rgba(0xFFFFFF, 22);
-            RenderUtils.roundedRect(context, x, y, KEY, KEY, 3.0F, fill);
-            RenderUtils.text(context, textRenderer, label,
-                    x + (KEY - textRenderer.getWidth(label)) / 2.0F,
-                    y + (KEY - 8) / 2.0F,
-                    down ? 0xFF0A0A0F : getTextColor(), false);
+        private void drawKey(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
+                             String label, boolean down) {
+            int fill = down ? ColorUtils.rgba(ColorUtils.CYAN, 175) : ColorUtils.rgba(0xFFFFFF, 20);
+            RenderUtils.roundedRect(context, x, y, width, KEY, 3.5F, fill);
+            if (!down) {
+                RenderUtils.roundedBorder(context, x, y, width, KEY, 3.5F, 1.0F,
+                        ColorUtils.rgba(0xFFFFFF, 22));
+            }
+            drawFittedLabel(context, textRenderer, label, x + width / 2.0F, y + KEY / 2.0F,
+                    width - 4.0F, down ? 0xFF06131A : getTextColor());
+        }
+
+        /** Draws the label centred, shrinking it when a long rebind name would not fit. */
+        private void drawFittedLabel(DrawContext context, TextRenderer textRenderer, String label,
+                                     float centerX, float centerY, float maxWidth, int color) {
+            if (label.isEmpty()) {
+                return;
+            }
+            int textWidth = textRenderer.getWidth(label);
+            float scale = textWidth <= maxWidth ? 1.0F : maxWidth / textWidth;
+            float drawX = centerX - textWidth * scale / 2.0F;
+            float drawY = centerY - 4.0F * scale;
+            if (scale >= 0.999F) {
+                RenderUtils.text(context, textRenderer, label, drawX, drawY, color, false);
+            } else {
+                RenderUtils.scaledText(context, textRenderer, label, drawX, drawY, scale, color, false);
+            }
+        }
+
+        private static String keyName(KeyBinding binding) {
+            if (binding == null) {
+                return "?";
+            }
+            String name = binding.getBoundKeyLocalizedText().getString();
+            if (name == null || name.isEmpty()) {
+                return "?";
+            }
+            return compact(name.toUpperCase(Locale.ROOT));
+        }
+
+        /** Keeps long modifier names readable inside the small key caps. */
+        private static String compact(String name) {
+            return switch (name) {
+                case "LEFT SHIFT" -> "LSHFT";
+                case "RIGHT SHIFT" -> "RSHFT";
+                case "LEFT CONTROL" -> "LCTRL";
+                case "RIGHT CONTROL" -> "RCTRL";
+                case "LEFT ALT" -> "LALT";
+                case "RIGHT ALT" -> "RALT";
+                case "LEFT SUPER" -> "LWIN";
+                case "RIGHT SUPER" -> "RWIN";
+                case "SPACE" -> "SPC";
+                default -> abbreviate(name);
+            };
+        }
+
+        /** Localised modifier names fall back to their initials, e.g. "Linke Umschalt" -> "LU". */
+        private static String abbreviate(String name) {
+            String[] words = name.split(" ");
+            if (words.length < 2) {
+                return name;
+            }
+            StringBuilder initials = new StringBuilder();
+            for (String word : words) {
+                if (!word.isEmpty()) {
+                    initials.append(word.charAt(0));
+                }
+            }
+            return initials.length() >= 2 ? initials.toString() : name;
+        }
+
+        private static boolean isDown(KeyBinding binding) {
+            return binding != null && binding.isPressed();
         }
     }
 
@@ -224,7 +296,7 @@ public final class InfoHudModules {
                     text = stack.getName().getString();
                 }
                 RenderUtils.text(context, textRenderer,
-                        RenderUtils.fit(MinecraftClient.getInstance().textRenderer, text, getContentWidth()),
+                        RenderUtils.fit(textRenderer, text, getContentWidth()),
                         x, y + i * ROW, getTextColor(), false);
             }
         }

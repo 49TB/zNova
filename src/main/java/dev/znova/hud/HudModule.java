@@ -85,7 +85,9 @@ public abstract class HudModule extends Module {
     public final void renderAt(DrawContext context, int x, int y) {
         TextRenderer textRenderer = mc.textRenderer;
         if (this.showBackground.getValue()) {
-            RenderUtils.roundedRect(context, x, y, getWidth(), getHeight(), 3.0F, getPanelColor());
+            RenderUtils.roundedRect(context, x, y, getWidth(), getHeight(), 3.5F, getPanelColor());
+            RenderUtils.roundedBorder(context, x, y, getWidth(), getHeight(), 3.5F, 1.0F,
+                    dev.znova.util.ColorUtils.rgba(0xFFFFFF, 12));
         }
 
         int contentY = y + PADDING;

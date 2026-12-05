@@ -3,7 +3,7 @@
   "id": "znova",
   "version": "${version}",
   "name": "zNova",
-  "description": "A futuristic client-side QoL and visual utility mod: Lunar-style ClickGUI with search, cards, per-module settings and keybinds, a drag-and-drop HUD editor with snapping, and 27 performance, visual, utility and information modules. Not a cheat client.",
+  "description": "A futuristic client-side QoL and visual utility mod: an anti-aliased Lunar-style ClickGUI with search, cards, per-module settings and keybinds, a drag-and-drop HUD editor with snapping, and 27 performance, visual, utility and information modules. Not a cheat client.",
   "authors": [
     "zNova"
   ],

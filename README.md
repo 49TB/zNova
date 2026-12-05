@@ -12,9 +12,15 @@ cards and per-module settings, plus a drag-and-drop HUD editor.
 
 - **ClickGUI (`Right Shift`)** — centered, rounded, dark-translucent modal with a glowing
   cyan rim. Header holds the wordmark, a search field and a `HUD` button. The sidebar lists
-  Performance / Visual / Utility / Information with counts. The content area shows pageable
+  Performance / Visual / Utility / Information with counts in their own right-aligned column,
+  so a long category name can never collide with its number. The content area shows pageable
   module cards with category icons, name, description, keybind badge and an animated toggle
   switch.
+- **Fixed grid bands** — the content area is split into fixed bands: category heading, grid
+  viewport, pager strip and footer strip. The grid is clipped to its viewport and centred on
+  the number of rows the viewport can hold (not on the cards of the current page), so
+  switching to page 2 or 3 never moves the cards, and no card can paint over the pager or the
+  footer text.
 - **Settings layer** — clicking a card (or its switch-free area) slides the content area to
   a settings view with a back button, the universal keybind chip and every module setting:
   pill toggles, draggable sliders, mode chips and four-channel RGBA colour pickers.
@@ -23,8 +29,26 @@ cards and per-module settings, plus a drag-and-drop HUD editor.
   ones as grey ghosts), can be dragged, and snaps to the screen edges, the centre line and
   the edges of other elements, with cyan guide lines. Clicking an element opens a style bar
   that toggles its label and background and jumps to its full label-text and colour
-  settings; right-clicking any element switches it on or off. `Reset` restores the tidy default column, `Done`/`Escape` returns
-  to the game.
+  settings; right-clicking any element switches it on or off. `Reset` restores the tidy
+  default column, `Done`/`Escape` returns to the game.
+
+## Rendering
+
+All UI geometry goes through `RenderUtils`, which rasterises rounded rectangles from their
+exact shape instead of snapping to whole pixels:
+
+- each rounded corner is cut into horizontal bands, and every band is emitted on a
+  quarter-pixel grid with an alpha equal to its real coverage — so arcs, toggle tracks,
+  chips and borders have no stair steps at any GUI scale;
+- the straight middle of a rectangle is emitted as one block, keeping the extra fills of
+  anti-aliasing limited to the corners;
+- outlines are drawn as the difference between the outer shape and an inset copy, which
+  keeps border thickness constant around the arcs;
+- sliders use an anti-aliased gradient pill with a circular knob.
+
+This is a CPU coverage rasteriser on top of the vanilla `DrawContext`/`GuiRenderState`
+pipeline: it needs no custom GLSL program, framebuffer or MSAA setting, and it composes
+correctly with the HUD and the splash overlay.
 
 ## Modules (27)
 
@@ -43,6 +67,26 @@ disconnect.
 
 Every module has a universal keybind (click the chip, press a key; `ESC`/`DELETE` clears).
 The top search bar filters globally across all four categories.
+
+### CPS
+
+`MouseMixin` hooks the GLFW mouse-button callback (`Mouse.onMouseButton`) and passes every
+physical press to `ClickTracker`, which keeps a one-second queue of `System.currentTimeMillis()`
+timestamps per button. CPS is the queue length, so drag clicking, butterfly clicking and
+20 + CPS bursts are reported exactly; the old once-per-tick `attackKey.isPressed()` edge
+detection (which could only ever see about 20 presses per second) is gone. Presses are
+ignored while a screen is open or no world is loaded.
+
+### Keystrokes
+
+The movement boxes read the live key bindings (`options.forwardKey`, `leftKey`, `backKey`,
+`rightKey`) and draw `getBoundKeyLocalizedText()`, so rebinding Forward to `G` shows `G`;
+long names are scaled down to fit the box. `LMB` and `RMB` split the full A-S-D row width and
+sit flush with its left and right edges.
+
+### Watermark
+
+The watermark is branding only (`zNova`); FPS lives in its dedicated module.
 
 ## HUD styling
 
@@ -102,7 +146,7 @@ gradle wrapper     # once, if you have no wrapper
 ./gradlew build    # Windows: gradlew.bat build
 ```
 
-Jar: `build/libs/znova-2.0.0.jar`. Requires Fabric Loader 0.20+ and Fabric API
+Jar: `build/libs/znova-2.1.0.jar`. Requires Fabric Loader 0.20+ and Fabric API
 0.141.6+1.21.11.
 
 ## Source layout
@@ -113,12 +157,15 @@ src/main/java/dev/znova/
   config/ConfigManager.java      znova.json persistence
   hud/HudModule.java             draggable HUD base (background, label, colours)
   hud/HudLayout.java             HUD positions + default placement
-  gui/ClickGuiScreen.java        Lunar-style modal, search, cards, settings layer
+  gui/ClickGuiScreen.java        Lunar-style modal, locked grid bands, settings layer
   gui/HudEditorScreen.java       drag-and-drop HUD editor with snapping
   mixin/SplashOverlayMixin.java  futuristic startup screen
   mixin/InGameHudMixin.java      hides the vanilla crosshair
+  mixin/MouseMixin.java          raw mouse presses for the CPS tracker
   module/                        Category, Module, ModuleManager
-  module/setting/                boolean, slider, mode, colour settings
+  module/setting/                boolean, slider, mode, colour, text settings
   module/modules/                all modules
-  util/                          RenderUtils, ColorUtils, Animation, KeyNames
+  util/RenderUtils.java          anti-aliased 2D rasteriser and drawing helpers
+  util/ClickTracker.java         one-second raw click timestamp queues
+  util/                          ColorUtils, Animation, KeyNames
 ```
