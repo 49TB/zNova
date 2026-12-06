@@ -1,0 +1,28 @@
+{
+  "required": true,
+  "package": "dev.znova.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "minVersion": "0.8",
+  "client": [
+    "DrawContextAccessor",
+    "DrawContextMixin",
+    "EntryListWidgetMixin",
+    "InGameHudMixin",
+    "LogoDrawerMixin",
+    "MouseMixin",
+    "MultiplayerScreenMixin",
+    "MultiplayerServerListWidgetMixin",
+    "PressableWidgetMixin",
+    "ScreenBrandingMixin",
+    "ScreenInvoker",
+    "ScreenMixin",
+    "ServerEntryMixin",
+    "ServerListAccessor",
+    "ServerListMixin",
+    "SplashOverlayMixin",
+    "TitleScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
