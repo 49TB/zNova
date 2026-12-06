@@ -195,6 +195,8 @@ public final class ClickGuiScreen extends Screen {
 
     /** Closes back to the screen this GUI was opened from, instead of always to the game. */
     public void closeToReturn() {
+        // A hotkey that is still held must not look like a fresh press and reopen the GUI.
+        ZNovaClient.suppressClickGuiBindUntilRelease();
         ConfigManager.save();
         MinecraftClient client = this.client == null ? MinecraftClient.getInstance() : this.client;
         client.setScreen(this.returnScreen);
@@ -357,6 +359,11 @@ public final class ClickGuiScreen extends Screen {
             // internal: neither may be rendered as a normal settings row.
             if (theme != null
                     && (setting == theme.presetSetting() || theme.isCustomStorage(setting))) {
+                continue;
+            }
+            // Hold mode only means something for modules that can actually toggle.
+            if (!this.selected.isToggleable()
+                    && setting == this.selected.toggleOnReleaseSetting()) {
                 continue;
             }
             if (setting instanceof TextSetting) {
@@ -1629,9 +1636,9 @@ public final class ClickGuiScreen extends Screen {
             }
         }
 
-        // The configured ClickGUI key (and RSHIFT) leaves the whole GUI; ESC backs out one
-        // layer. Closing restores the title screen when the GUI was opened from it.
-        if (key == GLFW.GLFW_KEY_RIGHT_SHIFT || ZNovaClient.isClickGuiKey(key)) {
+        // The configured ClickGUI key leaves the whole GUI; ESC backs out one layer. Closing
+        // restores the title screen when the GUI was opened from it.
+        if (ZNovaClient.isClickGuiKey(key)) {
             closeToReturn();
             return true;
         }

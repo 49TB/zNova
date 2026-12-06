@@ -4,18 +4,16 @@ import dev.znova.config.ConfigManager;
 import dev.znova.gui.ClickGuiScreen;
 import dev.znova.hud.HudLayout;
 import dev.znova.module.ModuleManager;
+import dev.znova.module.modules.ClickGuiModule;
+import dev.znova.util.KeyNames;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
 import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,13 +21,12 @@ import org.slf4j.LoggerFactory;
 public final class ZNovaClient implements ClientModInitializer {
     public static final String MOD_ID = "znova";
     public static final String NAME = "zNova";
-    public static final String VERSION = "2.2.2";
+    public static final String VERSION = "2.3.1";
     public static final Logger LOGGER = LoggerFactory.getLogger(NAME);
 
     private static ZNovaClient instance;
 
     private ModuleManager moduleManager;
-    private KeyBinding clickGuiKey;
 
     @Override
     public void onInitializeClient() {
@@ -41,21 +38,13 @@ public final class ZNovaClient implements ClientModInitializer {
         // Give any HUD element without a saved position a tidy default spot.
         HudLayout.ensureDefaults(this.moduleManager.getModules());
 
-        this.clickGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.znova.clickgui",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_RIGHT_SHIFT,
-                KeyBinding.Category.create(Identifier.of(MOD_ID, "main"))
-        ));
-
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (this.clickGuiKey.wasPressed()) {
-                toggleClickGui(client);
-            }
             if (client.currentScreen == null) {
                 // Leaving the GUI cancels any "Press a key..." prompt.
                 this.moduleManager.clearKeybindListening();
             }
+            // Polls every universal bind, the ClickGUI hotkey included, and hands the press and
+            // release edges to the owning module.
             this.moduleManager.handleKeybinds(client);
             this.moduleManager.onTick();
             ConfigManager.flush();
@@ -72,27 +61,58 @@ public final class ZNovaClient implements ClientModInitializer {
         LOGGER.info("{} v{} initialised with {} modules", NAME, VERSION, this.moduleManager.getModules().size());
     }
 
-    private static void toggleClickGui(MinecraftClient client) {
+    /** Opens the ClickGUI, or closes it again when it is already the current screen. */
+    public static void openClickGui() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) {
+            return;
+        }
         if (client.currentScreen instanceof ClickGuiScreen gui) {
             gui.closeToReturn();
             return;
         }
-        if (client.currentScreen == null) {
-            int key = instance == null || instance.clickGuiKey == null
-                    ? -1 : KeyBindingHelper.getBoundKeyOf(instance.clickGuiKey).getCode();
-            client.setScreen(new ClickGuiScreen().ignoreToggleUntilRelease(key));
+        if (client.currentScreen != null) {
+            return;
+        }
+        client.setScreen(new ClickGuiScreen().ignoreToggleUntilRelease(clickGuiKeyCode()));
+    }
+
+    /** The configured ClickGUI key, owned by the {@link ClickGuiModule} and saved with it. */
+    public static int clickGuiKeyCode() {
+        ModuleManager manager = getModuleManager();
+        ClickGuiModule module = manager == null ? null : manager.get(ClickGuiModule.class);
+        return module == null ? KeyNames.NONE : module.getKeybind();
+    }
+
+    /**
+     * Whether {@code keyCode} is the configured ClickGUI key. Screens do not poll key bindings,
+     * so the title screen mixin reads the same module bind this way.
+     */
+    public static boolean isClickGuiKey(int keyCode) {
+        int key = clickGuiKeyCode();
+        return key != KeyNames.NONE && key == keyCode;
+    }
+
+    /** GLFW key-up hook used by the keyboard mixin so hold-mode modules stop at once. */
+    public static void releaseModuleBind(int key) {
+        ModuleManager manager = getModuleManager();
+        if (manager != null) {
+            manager.handleKeyReleased(key);
         }
     }
 
     /**
-     * Whether {@code keyCode} is the configured ClickGUI key. Screens do not poll vanilla
-     * key bindings, so the main-menu screen mixin reads the same binding this way.
+     * Marks the ClickGUI bind as still held while the screen closes.
+     * <p>
+     * Closing with the hotkey would otherwise look like a fresh press on the next tick and
+     * immediately reopen the GUI; the next real release clears this flag.
      */
-    public static boolean isClickGuiKey(int keyCode) {
-        if (instance == null || instance.clickGuiKey == null) {
-            return false;
+    public static void suppressClickGuiBindUntilRelease() {
+        ModuleManager manager = getModuleManager();
+        ClickGuiModule module = manager == null ? null : manager.get(ClickGuiModule.class);
+        if (module != null) {
+            module.setBoundKeyDown(true);
         }
-        return KeyBindingHelper.getBoundKeyOf(instance.clickGuiKey).getCode() == keyCode;
     }
 
     public static ZNovaClient getInstance() {

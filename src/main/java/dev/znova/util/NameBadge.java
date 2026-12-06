@@ -1,0 +1,151 @@
+package dev.znova.util;
+
+import dev.znova.ZNovaClient;
+import dev.znova.module.ModuleManager;
+import dev.znova.module.modules.BeforeNameIconModule;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.PlayerListEntry;
+import net.minecraft.text.MutableText;
+import net.minecraft.text.Style;
+import net.minecraft.text.StyleSpriteSource;
+import net.minecraft.text.Text;
+import net.minecraft.util.Identifier;
+
+import java.util.Optional;
+
+/**
+ * The small zNova mark that sits directly before the local player's name.
+ * <p>
+ * The badge is a single private-use code point ({@code U+E000}) mapped by
+ * {@code assets/znova/font/icon.json} to an 8x8 transparent glyph of the zNova logo. Turning it
+ * into text instead of an overlay quad is what makes it safe everywhere the name appears: the
+ * chat wraps it with the message, the tab list measures it into the column width, and the
+ * nametag submits it in the same draw call as the label, so nothing can overlap the player head
+ * or the letters after it.
+ * <p>
+ * Interpolated styles are kept as they are (team colours, hover and click events), so the badge
+ * never restyles a message; only the badge segment itself is forced onto the icon font.
+ */
+public final class NameBadge {
+    /** Private-use code point reserved for the badge by the mod's font provider. */
+    public static final String GLYPH = "\uE000";
+    /** Font that maps {@link #GLYPH} to {@code textures/font/znova_icon.png}. */
+    public static final Identifier FONT = Identifier.of(ZNovaClient.MOD_ID, "icon");
+
+    private static final Style BADGE_STYLE =
+            Style.EMPTY.withFont(new StyleSpriteSource.Font(FONT));
+
+    private NameBadge() {
+    }
+
+    /** A fresh badge glyph: {@link Text} nodes are mutable, so each insertion needs its own. */
+    public static MutableText badge() {
+        return Text.literal(GLYPH).setStyle(BADGE_STYLE);
+    }
+
+    /** Whether the "Before Name Icon" module is on and a player exists to badge. */
+    public static boolean isActive() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null || client.player == null) {
+            return false;
+        }
+        ModuleManager manager = ZNovaClient.getModuleManager();
+        if (manager == null) {
+            return false;
+        }
+        BeforeNameIconModule module = manager.get(BeforeNameIconModule.class);
+        return module != null && module.isEnabled();
+    }
+
+    /** The local player's name as the server and the tab list spell it. */
+    public static String localName() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) {
+            return "";
+        }
+        if (client.player != null) {
+            String name = client.player.getGameProfile().name();
+            if (name != null && !name.isEmpty()) {
+                return name;
+            }
+        }
+        return client.getSession() == null ? "" : client.getSession().getUsername();
+    }
+
+    /** Whether a tab list entry belongs to the local player. */
+    public static boolean isLocal(PlayerListEntry entry) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        return client != null && client.player != null && entry != null
+                && entry.getProfile() != null
+                && client.player.getUuid().equals(entry.getProfile().id());
+    }
+
+    /**
+     * Prepends the badge to a whole name, used for the 3D nametag where the label is one text
+     * plate and the mark simply sits at its left edge.
+     */
+    public static Text prefix(Text name) {
+        if (name == null || !isActive()) {
+            return name;
+        }
+        return Text.empty().append(badge()).append(name);
+    }
+
+    /**
+     * Rewrites a chat message, inserting the badge before every standalone occurrence of the
+     * local player's name while preserving each run's original style.
+     * <p>
+     * The message is walked through {@link Text#visit}, which hands back the effective style for
+     * every run, so nothing is lost: colours, team formatting, hover text and click events are
+     * all part of {@link Style} and are copied onto the rebuilt runs.
+     */
+    public static Text decorateChat(Text message) {
+        if (message == null || !isActive()) {
+            return message;
+        }
+        String name = localName();
+        if (name.isEmpty() || !message.getString().contains(name)) {
+            return message;
+        }
+
+        MutableText rebuilt = Text.empty();
+        message.visit((style, run) -> {
+            appendRuns(rebuilt, style, run, name);
+            return Optional.<Object>empty();
+        }, Style.EMPTY);
+        return rebuilt;
+    }
+
+    private static void appendRuns(MutableText target, Style style, String run, String name) {
+        int from = 0;
+        int index;
+        while ((index = run.indexOf(name, from)) >= 0) {
+            int end = index + name.length();
+            if (isStandalone(run, index, end)) {
+                if (index > from) {
+                    target.append(Text.literal(run.substring(from, index)).setStyle(style));
+                }
+                target.append(badge());
+                target.append(Text.literal(name).setStyle(style));
+            } else {
+                // Part of a longer word (for example "Steve" inside "Stevejobs"): keep it plain.
+                target.append(Text.literal(run.substring(from, end)).setStyle(style));
+            }
+            from = end;
+        }
+        if (from < run.length()) {
+            target.append(Text.literal(run.substring(from)).setStyle(style));
+        }
+    }
+
+    /** A match only counts when it is not glued to another word character. */
+    private static boolean isStandalone(String run, int start, int endExclusive) {
+        boolean openStart = start == 0 || !isWordChar(run.charAt(start - 1));
+        boolean openEnd = endExclusive >= run.length() || !isWordChar(run.charAt(endExclusive));
+        return openStart && openEnd;
+    }
+
+    private static boolean isWordChar(char character) {
+        return Character.isLetterOrDigit(character) || character == '_';
+    }
+}

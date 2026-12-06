@@ -5,9 +5,12 @@ import dev.znova.module.modules.AutoJumpModule;
 import dev.znova.module.modules.AutoMinerModule;
 import dev.znova.module.modules.AutoSprintModule;
 import dev.znova.module.modules.AutoWalkModule;
+import dev.znova.module.modules.BeforeNameIconModule;
 import dev.znova.module.modules.BiomeBlendModule;
+import dev.znova.module.modules.ClickGuiModule;
 import dev.znova.module.modules.CrosshairModule;
 import dev.znova.module.modules.GlintSpeedModule;
+import dev.znova.module.modules.ShowOwnNametagModule;
 import dev.znova.module.modules.SimulationDistanceModule;
 import dev.znova.module.modules.ThemeModule;
 import dev.znova.module.modules.ViewDistanceModule;
@@ -59,6 +62,7 @@ public final class ModuleManager {
         register(new ZoomModule());
         register(new CrosshairModule());
         register(new GlintSpeedModule());
+        register(new ShowOwnNametagModule());
 
         // Utility
         register(new AutoMinerModule());
@@ -73,8 +77,12 @@ public final class ModuleManager {
         register(new SimulationDistanceModule());
         register(new BiomeBlendModule());
 
+        // Cosmetics
+        register(new BeforeNameIconModule());
+
         // Client
         register(new ThemeModule());
+        register(new ClickGuiModule());
     }
 
     private void register(Module module) {
@@ -109,10 +117,12 @@ public final class ModuleManager {
     }
 
     /**
-     * Toggles modules whose universal keybind was just pressed.
+     * Feeds the press and release edges of every universal keybind into its module.
      * <p>
-     * Only the press edge counts, and only while no screen is open, so holding a key or
-     * typing in chat never flips a module repeatedly.
+     * Only edges count, and only while no screen is open, so holding a key or typing in chat
+     * never flips a module repeatedly. A module decides what an edge means: a normal toggle, a
+     * hold-mode activation that lasts exactly as long as the key is down, or, for the ClickGUI
+     * module, opening the screen.
      */
     public void handleKeybinds(MinecraftClient client) {
         boolean inGame = client.currentScreen == null;
@@ -121,10 +131,26 @@ public final class ModuleManager {
             boolean down = inGame
                     && key != GLFW.GLFW_KEY_UNKNOWN
                     && InputUtil.isKeyPressed(client.getWindow(), key);
-            if (down && !module.wasBoundKeyDown()) {
-                module.toggle();
+            boolean wasDown = module.wasBoundKeyDown();
+            if (down && !wasDown) {
+                module.onKeybindPressed();
+            } else if (!down && wasDown) {
+                module.onKeybindReleased();
             }
             module.setBoundKeyDown(down);
+        }
+    }
+
+    /**
+     * Delivers a GLFW key-up edge, so a hold-mode module stops the moment its key is released
+     * instead of waiting for the next tick's poll.
+     */
+    public void handleKeyReleased(int key) {
+        for (Module module : this.modules) {
+            if (module.getKeybind() == key && module.wasBoundKeyDown()) {
+                module.onKeybindReleased();
+                module.setBoundKeyDown(false);
+            }
         }
     }
 

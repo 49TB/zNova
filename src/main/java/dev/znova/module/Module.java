@@ -1,6 +1,7 @@
 package dev.znova.module;
 
 import dev.znova.config.ConfigManager;
+import dev.znova.module.setting.BooleanSetting;
 import dev.znova.module.setting.Setting;
 import dev.znova.util.KeyNames;
 import net.minecraft.client.MinecraftClient;
@@ -28,6 +29,12 @@ public abstract class Module {
     private int keybind = KeyNames.NONE;
     private boolean listeningForBind;
     private boolean boundKeyDown;
+    /**
+     * Universal hold mode: with this on, the bound key keeps the module active only while it is
+     * held down instead of flipping it once per press.
+     */
+    private final BooleanSetting toggleOnRelease =
+            addSetting(new BooleanSetting("Toggle on Bind Release", false));
 
     protected Module(String name, Category category, String description) {
         this(name, category, description, false);
@@ -116,6 +123,34 @@ public abstract class Module {
 
     public void setBoundKeyDown(boolean down) {
         this.boundKeyDown = down;
+    }
+
+    /** The universal hold-mode option, rendered with every toggleable module's settings. */
+    public BooleanSetting toggleOnReleaseSetting() {
+        return this.toggleOnRelease;
+    }
+
+    /**
+     * Called on the press edge of the bound key. A toggleable module either flips once or,
+     * in hold mode, switches on until the key comes back up; configuration modules override
+     * this with their own action, such as the ClickGUI module opening the screen.
+     */
+    public void onKeybindPressed() {
+        if (!isToggleable()) {
+            return;
+        }
+        if (this.toggleOnRelease.getValue()) {
+            setEnabled(true);
+        } else {
+            toggle();
+        }
+    }
+
+    /** Called on the release edge of the bound key, which ends a hold-mode activation. */
+    public void onKeybindReleased() {
+        if (isToggleable() && this.toggleOnRelease.getValue() && isEnabled()) {
+            setEnabled(false);
+        }
     }
 
     /* -------------------------------------------------------------- lifecycle */
