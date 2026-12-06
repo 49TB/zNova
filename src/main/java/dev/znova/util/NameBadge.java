@@ -18,7 +18,7 @@ import java.util.Optional;
  * The small zNova mark that sits directly before the local player's name.
  * <p>
  * The badge is a single private-use code point ({@code U+E000}) mapped by
- * {@code assets/znova/font/icon.json} to a 9x8 transparent glyph of the zNova emblem. Turning it
+ * {@code assets/znova/font/icon.json} to a 10x8 transparent glyph of the zNova emblem. Turning it
  * into text instead of an overlay quad is what makes it safe everywhere the name appears: the
  * chat wraps it with the message, the tab list measures it into the column width, and the
  * nametag submits it in the same draw call as the label, so nothing can overlap the player head
@@ -32,9 +32,16 @@ import java.util.Optional;
  *   <li>Vanilla's {@code GlyphAtlasTexture} allocates a single mip level and samples it with
  *       {@code FilterMode.NEAREST}, so there is no mip LOD blur when the GUI scale enlarges the
  *       glyph.</li>
- *   <li>The texture itself is hand-drawn pixel art with hard alpha. An averaged downscale of the
- *       large logo is what previously produced an unreadable grey smudge at this size.</li>
+ *   <li>The texture is hard-alpha pixel art of the mark itself: a ten-pixel four-point nova.
+ *       The 655x513 {@code logo.png} cannot be shrunk to a badge - area-averaged to ten pixels
+ *       its one-pixel strokes become a uniform ~20% alpha haze - so the badge carries the
+ *       logo's silhouette at a size that stays readable next to an eight-pixel name.</li>
  * </ul>
+ * <p>
+ * The run also disables its shadow. Every consumer here (the tab list, chat and the nametag)
+ * draws names with shadows, and a shadowed glyph paints a darkened copy of the mark one pixel
+ * down and right. At ten pixels that copy covers most of the badge, which is what made the old
+ * icon look like grey, corrupted pixels, so {@code withoutShadow()} is part of the badge style.
  * Interpolated styles are kept as they are (team colours, hover and click events), so the badge
  * never restyles a message; only the badge segment itself is forced onto the icon font.
  */
@@ -53,11 +60,14 @@ public final class NameBadge {
             .withFont(new StyleSpriteSource.Font(FONT))
             .withColor(Formatting.WHITE)
             // A bold or underlined name would otherwise inherit onto the mark: bold draws the
-            // glyph twice one pixel apart, which turns a 9x8 emblem into a smudge.
+            // glyph twice one pixel apart, which turns a 10x8 emblem into a smudge.
             .withBold(false)
             .withItalic(false)
             .withUnderline(false)
-            .withStrikethrough(false);
+            .withStrikethrough(false)
+            // A zero shadow colour makes the glyph report "no shadow", so the darkened
+            // one-pixel offset copy is never drawn and the mark stays white and sharp.
+            .withoutShadow();
 
     private NameBadge() {
     }

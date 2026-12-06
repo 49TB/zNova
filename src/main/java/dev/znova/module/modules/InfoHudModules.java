@@ -261,24 +261,48 @@ public final class InfoHudModules {
         }
     }
 
+    /**
+     * The four equipped armour pieces as item icons with a live durability readout.
+     * <p>
+     * The old rows printed the item's display name, which was long, localised and reduced to
+     * an ellipsis at HUD scale. Each row now draws the real 16x16 item icon through
+     * {@link DrawContext#drawItem(ItemStack, int, int)} - the same renderer the inventory and
+     * the hotbar use, so models, dyes and enchantment glint match the stack exactly - followed
+     * by the remaining durability as a percentage tinted green through amber to red.
+     * <p>
+     * The list is vertical: four rows on an 18 px pitch keep each icon legible without making
+     * the element wide, and the empty-slot frames keep the block the same size before the
+     * first piece is equipped.
+     */
     public static final class Armor extends HudModule {
         private static final EquipmentSlot[] SLOTS = {
                 EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
         };
-        private static final int ROW = 10;
+        /** Native item icon size, and the row pitch that leaves a 2 px gap under each icon. */
+        private static final int ICON = 16;
+        private static final int ROW = ICON + 2;
+        private static final int TEXT_GAP = 3;
+        /** Room for {@code 100%}, the widest label the readout can produce. */
+        private static final int LABEL_WIDTH = 24;
+        private static final int GREEN = 0xFF5BE38A;
+        private static final int AMBER = 0xFFFFC857;
+        private static final int RED = 0xFFFF5D5D;
+        private static final int EMPTY_FILL = 0x14FFFFFF;
+        private static final int EMPTY_BORDER = 0x1FFFFFFF;
+        private static final int EMPTY_TEXT = 0x66FFFFFF;
 
         public Armor() {
-            super("Armor Status", Category.OVERLAY, "Durability of your four armour pieces.");
+            super("Armor Status", Category.OVERLAY, "Your armour pieces as item icons with live durability.");
         }
 
         @Override
         protected int getContentWidth() {
-            return 96;
+            return ICON + TEXT_GAP + Math.max(LABEL_WIDTH, widthOf("100%"));
         }
 
         @Override
         protected int getContentHeight() {
-            return ROW * SLOTS.length;
+            return (SLOTS.length - 1) * ROW + ICON;
         }
 
         @Override
@@ -286,20 +310,37 @@ public final class InfoHudModules {
             if (mc.player == null) {
                 return;
             }
+            int labelX = x + ICON + TEXT_GAP;
             for (int i = 0; i < SLOTS.length; i++) {
                 ItemStack stack = mc.player.getEquippedStack(SLOTS[i]);
-                String text;
+                int rowY = y + i * ROW;
                 if (stack.isEmpty()) {
-                    text = "--";
-                } else if (stack.isDamageable()) {
-                    text = stack.getName().getString() + " " + (stack.getMaxDamage() - stack.getDamage());
-                } else {
-                    text = stack.getName().getString();
+                    RenderUtils.roundedRect(context, x + 1, rowY + 1, ICON - 2, ICON - 2, 2.0F, EMPTY_FILL);
+                    RenderUtils.roundedBorder(context, x + 1, rowY + 1, ICON - 2, ICON - 2, 2.0F, 1.0F, EMPTY_BORDER);
+                    RenderUtils.text(context, textRenderer, "--", labelX, rowY + 4, EMPTY_TEXT, false);
+                    continue;
                 }
-                RenderUtils.text(context, textRenderer,
-                        RenderUtils.fit(textRenderer, text, getContentWidth()),
-                        x, y + i * ROW, getTextColor(), false);
+
+                context.drawItem(stack, x, rowY);
+                if (stack.isDamageable()) {
+                    int max = stack.getMaxDamage();
+                    float remaining = max <= 0 ? 0.0F : (max - stack.getDamage()) / (float) max;
+                    RenderUtils.text(context, textRenderer, Math.round(remaining * 100.0F) + "%",
+                            labelX, rowY + 4, durabilityColor(remaining), false);
+                } else {
+                    // A piece that cannot take damage (a carved pumpkin, for example) has no
+                    // percentage to report; a muted dash keeps the row height consistent.
+                    RenderUtils.text(context, textRenderer, "--", labelX, rowY + 4, EMPTY_TEXT, false);
+                }
             }
+        }
+
+        /** Green above two thirds, amber at half, red as the piece is about to break. */
+        private static int durabilityColor(float remaining) {
+            float value = MathHelper.clamp(remaining, 0.0F, 1.0F);
+            return value >= 0.5F
+                    ? ColorUtils.lerp(AMBER, GREEN, (value - 0.5F) * 2.0F)
+                    : ColorUtils.lerp(RED, AMBER, value * 2.0F);
         }
     }
 

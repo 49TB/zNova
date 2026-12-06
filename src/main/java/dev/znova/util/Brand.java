@@ -13,7 +13,7 @@ import net.minecraft.util.math.MathHelper;
  * or spacing change in the client's identity only has to be made once.
  */
 public final class Brand {
-    /** Bottom-corner branding, e.g. {@code zNova Client v2.3.2}. */
+    /** Bottom-corner branding, e.g. {@code zNova Client v2.3.3}. */
     public static final String FOOTER = "zNova Client v" + ZNovaClient.VERSION;
 
     /** The startup/home screen subtitle, exactly as the client is named. */
