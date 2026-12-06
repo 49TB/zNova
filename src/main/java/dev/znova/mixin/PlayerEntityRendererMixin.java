@@ -1,11 +1,17 @@
 package dev.znova.mixin;
 
 import dev.znova.module.modules.ShowOwnNametagModule;
+import dev.znova.util.NameBadge;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
+import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
+import net.minecraft.client.render.state.CameraRenderState;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.PlayerLikeEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -29,5 +35,18 @@ public abstract class PlayerEntityRendererMixin {
         if (ShowOwnNametagModule.shouldShowOwnLabel(player)) {
             cir.setReturnValue(true);
         }
+    }
+
+    /**
+     * Draws the full-resolution logo on the local player's nametag plate. Labels are submitted
+     * as text, so the badge is a separate textured quad using the label's own billboard matrix;
+     * {@link NameBadge#drawNameTagBadge} reproduces the transform vanilla applies in
+     * {@code LabelCommandRenderer}.
+     */
+    @Inject(method = "renderLabelIfPresent", at = @At("HEAD"))
+    private void znova$drawNameBadge(PlayerEntityRenderState state, MatrixStack matrices,
+                                     OrderedRenderCommandQueue queue, CameraRenderState camera,
+                                     CallbackInfo ci) {
+        NameBadge.drawNameTagBadge(state, matrices, queue, camera);
     }
 }

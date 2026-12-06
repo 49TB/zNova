@@ -59,6 +59,14 @@ public final class Logo {
         return Math.max(1.5F, height * 0.045F);
     }
 
+    /**
+     * Loads and registers the logo texture ahead of a pass that cannot create a
+     * {@link DrawContext}, such as the 3D nametag's render-command submission.
+     */
+    public static boolean prepare() {
+        return ensureLoaded();
+    }
+
     /** Draws the logo with its top-left corner at {@code x}/{@code y}. */
     public static void draw(DrawContext context, float x, float y, float height, float opacity, boolean glow) {
         if (height < 1.0F) {
