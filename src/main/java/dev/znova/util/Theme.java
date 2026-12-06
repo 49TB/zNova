@@ -20,10 +20,10 @@ import dev.znova.module.modules.ThemeModule;
  * one code path covers both looks.
  */
 public final class Theme {
-    /** zNova cyan. */
-    public static final int DEFAULT_PRIMARY = 0xFF00F0FF;
-    /** zNova violet. */
-    public static final int DEFAULT_SECONDARY = 0xFF8B5CF6;
+    /** zNova cyan; the same constant renderers reference as {@code ColorUtils.CYAN}. */
+    public static final int DEFAULT_PRIMARY = ColorUtils.CYAN;
+    /** zNova violet; the same constant renderers reference as {@code ColorUtils.VIOLET}. */
+    public static final int DEFAULT_SECONDARY = ColorUtils.VIOLET;
 
     private Theme() {
     }

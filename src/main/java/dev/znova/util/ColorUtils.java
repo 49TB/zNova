@@ -13,6 +13,17 @@ public final class ColorUtils {
     public static final int BACKGROUND = 0x0A0A0F;
     /** Glass panel tint: rgb(15, 15, 25). */
     public static final int PANEL = 0x0F0F19;
+    /**
+     * The default zNova accent, cyan. This is the canonical definition of the accent that
+     * {@link Theme#DEFAULT_PRIMARY} and the zNova Default preset expose; every renderer
+     * should read it through {@link Theme} so a picked theme recolours them all.
+     */
+    public static final int CYAN = 0xFF00F0FF;
+    /**
+     * The default secondary accent, violet. Canonical definition for
+     * {@link Theme#DEFAULT_SECONDARY} and the right end of the default gradient.
+     */
+    public static final int VIOLET = 0xFF8B5CF6;
 
     private ColorUtils() {
     }
