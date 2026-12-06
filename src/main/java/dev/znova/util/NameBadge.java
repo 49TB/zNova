@@ -33,14 +33,15 @@ import java.util.Optional;
  * private-use code point {@code U+E000} to a {@code space} provider of exactly
  * {@value #BADGE_ADVANCE} pixels, so the chat wrapper, the tab list column measurement and the
  * nametag plate all reserve the right gap without ever rasterising a small copy of the mark.
- * The gap is then filled by {@link Logo}, the same full-resolution 655x513
- * {@code assets/znova/textures/logo.png} quad used by the watermark and the main menu:
+ * The gap is then filled by {@link BadgeLogo}, the dedicated 591x673
+ * {@code assets/znova/textures/nova-logo-clean-transparent.png} emblem:
  * <ul>
  *   <li>the quad is drawn at the texture's native size and the matrix scales it down, so the
  *       complete {@code 0.0..1.0} UV range is sampled, never a corner or an atlas cell;</li>
- *   <li>{@link Logo} registers the PNG with a {@code GL_LINEAR} sampler and a single mip level,
- *       matching the smooth, unblurred filtering of the branded screens;</li>
- *   <li>no second icon file, hardcoded pixel array or 16x16 stand-in is involved.</li>
+ *   <li>{@link BadgeLogo} registers the PNG with a {@code GL_LINEAR} sampler and a single mip
+ *       level, matching the smooth, unblurred filtering of the branded screens;</li>
+ *   <li>only this badge uses the clean emblem; the watermark, loading screen, title screen and
+ *       every other UI logo still use {@code logo.png}.</li>
  * </ul>
  * <p>
  * Each surface gets the quad through its own hook: {@code PlayerListHud.render} for the tab
@@ -61,9 +62,10 @@ public final class NameBadge {
     public static final float BADGE_HEIGHT = 10.0F;
     /**
      * Horizontal advance reserved by {@code icon.json}. It is
-     * {@code round(Logo.widthFor(BADGE_HEIGHT))}, rounded up so the name never clips the mark.
+     * {@code round(BadgeLogo.widthFor(BADGE_HEIGHT))}, rounded up so the name never clips the
+     * mark.
      */
-    public static final int BADGE_ADVANCE = 13;
+    public static final int BADGE_ADVANCE = 9;
     /** Centres the ten-pixel logo on the nine-pixel text line. */
     private static final int BADGE_TOP_OFFSET = -1;
 
@@ -205,7 +207,7 @@ public final class NameBadge {
      */
     public static void drawTabListBadge(DrawContext context, Text text, int x, int y) {
         if (context != null && hasBadge(text)) {
-            Logo.draw(context, x, y + BADGE_TOP_OFFSET, BADGE_HEIGHT, 1.0F, false);
+            BadgeLogo.draw(context, x, y + BADGE_TOP_OFFSET, BADGE_HEIGHT, 1.0F);
         }
     }
 
@@ -235,7 +237,7 @@ public final class NameBadge {
     }
 
     /**
-     * Fills the gap in a 3D nametag with the same full-resolution logo. The label renderer
+     * Fills the gap in a 3D nametag with the same full-resolution emblem. The label renderer
      * centres its text on {@code nameLabelPos} after translating, rotating to the camera and
      * scaling by {@code 0.025}; these steps reproduce that transform and submit the quad through
      * the text render layer, so the mark is part of the nametag plate rather than a screen
@@ -246,7 +248,7 @@ public final class NameBadge {
         if (state == null || state.displayName == null || state.nameLabelPos == null || camera == null) {
             return;
         }
-        if (!hasBadge(state.displayName) || !Logo.prepare()) {
+        if (!hasBadge(state.displayName) || !BadgeLogo.prepare()) {
             return;
         }
         MinecraftClient client = MinecraftClient.getInstance();
@@ -259,7 +261,7 @@ public final class NameBadge {
         float labelY = state.extraEars ? -10.0F : 0.0F;
         float left = -renderer.getWidth(state.displayName) / 2.0F;
         float top = labelY + BADGE_TOP_OFFSET;
-        float right = left + Logo.widthFor(BADGE_HEIGHT);
+        float right = left + BadgeLogo.widthFor(BADGE_HEIGHT);
         float bottom = top + BADGE_HEIGHT;
         int light = state.light;
 
@@ -276,7 +278,7 @@ public final class NameBadge {
 
         // One depth-tested draw, in the same text layer the label uses. The logo occupies the
         // reserved gap to the left of the name, so it never draws over the letters.
-        submitQuad(queue, RenderLayers.text(Logo.TEXTURE), matrices,
+        submitQuad(queue, RenderLayers.text(BadgeLogo.TEXTURE), matrices,
                 left, top, right, bottom, light, 0xFFFFFFFF);
 
         matrices.pop();
@@ -320,8 +322,8 @@ public final class NameBadge {
         public boolean accept(int index, Style style, int codePoint) {
             if (codePoint == GLYPH_CHAR) {
                 flushRun();
-                Logo.draw(this.context, Math.round(this.x), this.y + BADGE_TOP_OFFSET,
-                        BADGE_HEIGHT, this.opacity, false);
+                BadgeLogo.draw(this.context, Math.round(this.x), this.y + BADGE_TOP_OFFSET,
+                        BADGE_HEIGHT, this.opacity);
                 this.x += BADGE_ADVANCE;
             } else {
                 this.run.add(OrderedText.styledForwardsVisitedString(
