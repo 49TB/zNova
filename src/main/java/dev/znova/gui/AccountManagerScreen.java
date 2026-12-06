@@ -4,6 +4,7 @@ import com.mojang.authlib.GameProfile;
 import dev.znova.account.AccountManager;
 import dev.znova.account.AccountType;
 import dev.znova.account.MicrosoftAuth;
+import dev.znova.account.MicrosoftAuthManager;
 import dev.znova.account.SavedAccount;
 import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
@@ -41,9 +42,10 @@ import java.util.function.Supplier;
  * <p>
  * The saved list is scrollable and every row switches on click; the small x on the right
  * removes the entry (the live session keeps running). Offline and session-token logins apply
- * immediately. Microsoft login runs the device-code flow on a background thread: the code is
- * shown in place, "Copy Code &amp; Open Browser" copies it and opens the verification page, and
- * the account is saved and applied as soon as Microsoft reports the authorization.
+ * immediately. Microsoft login runs the device-code flow in {@link MicrosoftAuthManager}, a
+ * detached background manager: the code is shown in place, "Copy Code &amp; Open Browser"
+ * copies it and opens the verification page, and the login keeps polling after the screen is
+ * closed until the code expires or the player cancels it from the Microsoft tab.
  */
 public final class AccountManagerScreen extends Screen {
     private static final float PANEL_MAX_WIDTH = 560.0F;
@@ -55,7 +57,10 @@ public final class AccountManagerScreen extends Screen {
     private static final float ROW_HEIGHT = 28.0F;
     private static final float ROW_GAP = 3.0F;
     private static final float TAB_HEIGHT = 18.0F;
-    private static final float FIELD_HEIGHT = 18.0F;
+    /** Height of the rounded plate around a text field, in GUI pixels. */
+    private static final float FIELD_HEIGHT = 22.0F;
+    /** Gap between the plate and the widget, so text always sits inside the rounded box. */
+    private static final float FIELD_INSET = 2.0F;
     private static final float ACTION_HEIGHT = 20.0F;
     private static final float SCROLL_STEP = 26.0F;
     private static final float SCROLLBAR_WIDTH = 2.5F;
@@ -80,24 +85,15 @@ public final class AccountManagerScreen extends Screen {
 
     private final Screen parent;
     private final TextFieldWidget offlineName;
-    private final TextFieldWidget sessionName;
-    private final TextFieldWidget sessionUuid;
     private final TextFieldWidget sessionToken;
 
     private Mode mode = Mode.OFFLINE;
     private String status = "Choose a login method to switch accounts.";
     private int statusColor = ColorUtils.rgba(0x8B95A6, 230);
     private boolean sessionBusy;
-    private boolean msaBusy;
 
     private float scroll;
     private float maxScroll;
-
-    /** Set once the screen is replaced, so background logins stop polling. */
-    private volatile boolean closed;
-    private volatile boolean cancelRequested;
-    private volatile int loginGeneration;
-    private MicrosoftAuth.DeviceCode deviceCode;
     /** One supplier per account, so the skin provider cache is not rebuilt every frame. */
     private final Map<UUID, Supplier<SkinTextures>> skinSuppliers = new HashMap<>();
 
@@ -124,9 +120,7 @@ public final class AccountManagerScreen extends Screen {
         super(Text.literal("Account Manager"));
         this.parent = parent;
         this.offlineName = field(16, "Username");
-        this.sessionName = field(16, "Username");
-        this.sessionUuid = field(36, "Optional");
-        this.sessionToken = field(4096, "Access token");
+        this.sessionToken = field(4096, "Paste your Minecraft access token");
     }
 
     private TextFieldWidget field(int maxLength, String placeholder) {
@@ -142,7 +136,7 @@ public final class AccountManagerScreen extends Screen {
     }
 
     private List<TextFieldWidget> fields() {
-        return List.of(this.offlineName, this.sessionName, this.sessionUuid, this.sessionToken);
+        return List.of(this.offlineName, this.sessionToken);
     }
 
     @Override
@@ -155,12 +149,6 @@ public final class AccountManagerScreen extends Screen {
         }
         this.setFocused(null);
         layout();
-    }
-
-    @Override
-    public void removed() {
-        this.closed = true;
-        this.cancelRequested = true;
     }
 
     @Override
@@ -204,18 +192,17 @@ public final class AccountManagerScreen extends Screen {
         this.maxScroll = Math.max(0.0F, listContent - (this.listHeight - 6.0F));
         this.scroll = MathHelper.clamp(this.scroll, 0.0F, this.maxScroll);
 
-        int fieldWidth = Math.max(60, Math.round(this.rightWidth));
-        position(this.offlineName, this.formTop + 10.0F, fieldWidth, this.mode == Mode.OFFLINE);
-        position(this.sessionName, this.formTop + 10.0F, fieldWidth, this.mode == Mode.SESSION);
-        position(this.sessionUuid, this.formTop + 42.0F, fieldWidth, this.mode == Mode.SESSION);
-        position(this.sessionToken, this.formTop + 74.0F, fieldWidth, this.mode == Mode.SESSION);
+        int fieldWidth = Math.max(80, Math.round(this.rightWidth));
+        position(this.offlineName, this.formTop + 11.0F, fieldWidth, this.mode == Mode.OFFLINE);
+        position(this.sessionToken, this.formTop + 11.0F, fieldWidth, this.mode == Mode.SESSION);
     }
 
-    private void position(TextFieldWidget widget, float y, int width, boolean visible) {
-        widget.setX(Math.round(this.rightX));
-        widget.setY(Math.round(y));
-        widget.setWidth(width);
-        widget.setHeight(Math.round(FIELD_HEIGHT));
+    /** Places the widget inside a {@link #FIELD_HEIGHT} plate whose top edge is {@code boxY}. */
+    private void position(TextFieldWidget widget, float boxY, int width, boolean visible) {
+        widget.setX(Math.round(this.rightX + FIELD_INSET));
+        widget.setY(Math.round(boxY + FIELD_INSET));
+        widget.setWidth(Math.max(20, width - Math.round(FIELD_INSET * 2.0F)));
+        widget.setHeight(Math.round(FIELD_HEIGHT - FIELD_INSET * 2.0F));
         widget.setVisible(visible);
         if (!visible) {
             widget.setFocused(false);
@@ -236,13 +223,12 @@ public final class AccountManagerScreen extends Screen {
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
         layout();
-        renderChrome(context, mouseX, mouseY);
-        // Text fields are real widgets; they paint their caret and selection on top of the
-        // rounded plates drawn above.
-        super.render(context, mouseX, mouseY, deltaTicks);
+        // Every widget is painted by renderChrome: the text fields must be drawn inside their
+        // plates and clipped to them, which a plain super.render cannot do.
+        renderChrome(context, mouseX, mouseY, deltaTicks);
     }
 
-    private void renderChrome(DrawContext context, int mouseX, int mouseY) {
+    private void renderChrome(DrawContext context, int mouseX, int mouseY, float deltaTicks) {
         TextRenderer textRenderer = this.client.textRenderer;
         context.fill(0, 0, this.width, this.height, ColorUtils.rgba(0x04040A, 130));
 
@@ -277,8 +263,8 @@ public final class AccountManagerScreen extends Screen {
         renderSavedList(context, textRenderer, mouseX, mouseY);
         renderTabs(context, textRenderer, mouseX, mouseY);
         switch (this.mode) {
-            case OFFLINE -> renderOffline(context, textRenderer, mouseX, mouseY);
-            case SESSION -> renderSession(context, textRenderer, mouseX, mouseY);
+            case OFFLINE -> renderOffline(context, textRenderer, mouseX, mouseY, deltaTicks);
+            case SESSION -> renderSession(context, textRenderer, mouseX, mouseY, deltaTicks);
             case MICROSOFT -> renderMicrosoft(context, textRenderer, mouseX, mouseY);
         }
         renderStatusAndAction(context, textRenderer, mouseX, mouseY);
@@ -434,38 +420,60 @@ public final class AccountManagerScreen extends Screen {
         }
     }
 
-    private void renderOffline(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
-        drawField(context, textRenderer, this.offlineName, "Username", this.formTop, mouseX, mouseY);
+    private void renderOffline(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY,
+                               float deltaTicks) {
+        drawField(context, textRenderer, this.offlineName, "Username", this.formTop, mouseX, mouseY, deltaTicks);
         RenderUtils.text(context, textRenderer,
                 "A local name for offline-mode servers. No account is verified.",
-                this.rightX, this.formTop + 33.0F, ColorUtils.rgba(0x6C7787, 210), false);
+                this.rightX, this.formTop + 39.0F, ColorUtils.rgba(0x6C7787, 210), false);
     }
 
-    private void renderSession(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
-        drawField(context, textRenderer, this.sessionName, "Username", this.formTop, mouseX, mouseY);
-        drawField(context, textRenderer, this.sessionUuid, "UUID (optional)", this.formTop + 32.0F,
-                mouseX, mouseY);
-        drawField(context, textRenderer, this.sessionToken, "Access Token", this.formTop + 64.0F,
-                mouseX, mouseY);
+    private void renderSession(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY,
+                               float deltaTicks) {
+        drawField(context, textRenderer, this.sessionToken, "Access Token", this.formTop, mouseX, mouseY,
+                deltaTicks);
         RenderUtils.text(context, textRenderer,
-                "Leave the UUID blank to fetch it from the profile API.",
-                this.rightX, this.formTop + 97.0F, ColorUtils.rgba(0x6C7787, 210), false);
+                "Paste any Minecraft access token. Your username and UUID",
+                this.rightX, this.formTop + 39.0F, ColorUtils.rgba(0x6C7787, 210), false);
+        RenderUtils.text(context, textRenderer,
+                "are fetched from Mojang when you log in.",
+                this.rightX, this.formTop + 50.0F, ColorUtils.rgba(0x6C7787, 210), false);
     }
 
+    /**
+     * Draws a label, the rounded plate and the text widget itself.
+     * <p>
+     * The plate is {@link #FIELD_INSET} pixels larger than the widget on every side and the
+     * widget is offset into it, so the caret, placeholder and typed text stay inside the
+     * visible box. The widget is additionally rendered through a scissor on its own rect, so a
+     * long pasted token can never bleed over the rounded edge.
+     */
     private void drawField(DrawContext context, TextRenderer textRenderer, TextFieldWidget widget, String label,
-                           float labelY, int mouseX, int mouseY) {
+                           float labelY, int mouseX, int mouseY, float deltaTicks) {
         RenderUtils.text(context, textRenderer, label, this.rightX, labelY,
                 ColorUtils.rgba(0x8B95A6, 235), false);
-        float x = widget.getX();
-        float y = widget.getY();
-        float width = widget.getWidth();
-        float height = widget.getHeight();
+
+        float x = widget.getX() - FIELD_INSET;
+        float y = widget.getY() - FIELD_INSET;
+        float width = widget.getWidth() + FIELD_INSET * 2.0F;
+        float height = widget.getHeight() + FIELD_INSET * 2.0F;
         boolean focused = widget.isFocused();
         boolean hover = isInside(mouseX, mouseY, x, y, width, height);
         RenderUtils.roundedRect(context, x, y, width, height, 5.0F,
                 ColorUtils.rgba(0xFFFFFF, focused ? 16 : hover ? 13 : 8));
         RenderUtils.roundedBorderGradient(context, x, y, width, height, 5.0F, 1.0F,
                 Theme.left(focused ? 155 : 42), Theme.right(focused ? 155 : 42));
+
+        if (!widget.isVisible()) {
+            return;
+        }
+        int clipLeft = (int) Math.floor(widget.getX());
+        int clipTop = (int) Math.floor(widget.getY());
+        int clipRight = (int) Math.ceil(widget.getX() + widget.getWidth());
+        int clipBottom = (int) Math.ceil(widget.getY() + widget.getHeight());
+        context.enableScissor(clipLeft, clipTop, clipRight, clipBottom);
+        widget.render(context, mouseX, mouseY, deltaTicks);
+        context.disableScissor();
     }
 
     private void renderMicrosoft(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
@@ -484,17 +492,19 @@ public final class AccountManagerScreen extends Screen {
         RenderUtils.text(context, textRenderer, "Xbox Live sign-in. No password is stored.",
                 this.rightX + 10.0F, this.formTop + 42.0F, ColorUtils.rgba(0x6C7787, 215), false);
 
-        if (this.deviceCode != null) {
+        MicrosoftAuthManager microsoft = MicrosoftAuthManager.get();
+        MicrosoftAuth.DeviceCode code = microsoft.deviceCode();
+        if (code != null) {
             float codeY = this.formTop + 62.0F;
             RenderUtils.roundedRect(context, this.rightX, codeY, this.rightWidth, 46.0F, 6.0F,
                     ColorUtils.rgba(0xFFFFFF, 8));
             RenderUtils.roundedBorderGradient(context, this.rightX, codeY, this.rightWidth, 46.0F, 6.0F,
                     1.0F, Theme.left(60), Theme.right(60));
-            RenderUtils.scaledTextCentered(context, textRenderer, this.deviceCode.userCode(),
+            RenderUtils.scaledTextCentered(context, textRenderer, code.userCode(),
                     this.rightX + this.rightWidth / 2.0F, codeY + 7.0F, 1.4F, Theme.primary(250), false);
             drawActionButton(context, textRenderer, this.rightX + 4.0F, codeY + 25.0F,
                     this.rightWidth - 8.0F, 16.0F, "Copy Code & Open Browser", mouseX, mouseY, true);
-        } else if (this.msaBusy) {
+        } else if (microsoft.busy()) {
             RenderUtils.textCentered(context, textRenderer, "Requesting a device code...",
                     this.rightX + this.rightWidth / 2.0F, this.formTop + 72.0F,
                     ColorUtils.rgba(0x8B95A6, 230), false);
@@ -506,17 +516,21 @@ public final class AccountManagerScreen extends Screen {
     }
 
     private void renderStatusAndAction(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
+        MicrosoftAuthManager microsoft = MicrosoftAuthManager.get();
+        boolean microsoftTab = this.mode == Mode.MICROSOFT;
+        String line = microsoftTab ? microsoft.status() : this.status;
+        int lineColor = microsoftTab ? toneColor(microsoft.tone()) : this.statusColor;
         RenderUtils.text(context, textRenderer,
-                RenderUtils.fit(textRenderer, this.status, this.rightWidth),
-                this.rightX, this.actionY - 12.0F, this.statusColor, false);
+                RenderUtils.fit(textRenderer, line, this.rightWidth),
+                this.rightX, this.actionY - 12.0F, lineColor, false);
 
         String label;
         boolean enabled;
-        if (this.mode == Mode.MICROSOFT) {
-            label = this.msaBusy ? "Cancel Login" : "Start Microsoft Login";
+        if (microsoftTab) {
+            label = microsoft.busy() ? "Cancel Login" : "Start Microsoft Login";
             enabled = true;
         } else if (this.mode == Mode.SESSION) {
-            label = "Use Session";
+            label = this.sessionBusy ? "Checking..." : "Login with Token";
             enabled = !this.sessionBusy;
         } else {
             label = "Login Offline";
@@ -524,6 +538,16 @@ public final class AccountManagerScreen extends Screen {
         }
         drawActionButton(context, textRenderer, this.rightX, this.actionY, this.rightWidth, ACTION_HEIGHT,
                 label, mouseX, mouseY, enabled);
+    }
+
+    /** Maps the detached manager's tone onto this screen's status palette. */
+    private static int toneColor(MicrosoftAuthManager.Tone tone) {
+        return switch (tone) {
+            case SUCCESS -> COLOR_SUCCESS;
+            case ERROR -> COLOR_ERROR;
+            case INFO -> Theme.primary(240);
+            case MUTED -> COLOR_MUTED;
+        };
     }
 
     private void drawActionButton(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
@@ -565,7 +589,7 @@ public final class AccountManagerScreen extends Screen {
             }
 
             if (this.mode == Mode.MICROSOFT) {
-                if (this.deviceCode != null
+                if (MicrosoftAuthManager.get().deviceCode() != null
                         && isInside(mouseX, mouseY, this.rightX, this.formTop + 62.0F, this.rightWidth, 46.0F)) {
                     copyAndOpen();
                     return true;
@@ -645,27 +669,22 @@ public final class AccountManagerScreen extends Screen {
     }
 
     private void submitSession() {
-        String username = this.sessionName.getText().trim();
-        String uuidText = this.sessionUuid.getText().trim();
         String token = this.sessionToken.getText().trim();
-        if (!AccountManager.isValidUsername(username)) {
-            setStatus("Usernames must be 3-16 letters, numbers or underscores.", COLOR_ERROR);
-            return;
-        }
         if (token.isEmpty()) {
-            setStatus("Paste a valid access token.", COLOR_ERROR);
-            return;
-        }
-        if (!uuidText.isEmpty() && AccountManager.parseUuid(uuidText) == null) {
-            setStatus("That UUID is not valid.", COLOR_ERROR);
+            setStatus("Paste a Minecraft access token.", COLOR_ERROR);
             return;
         }
 
         this.sessionBusy = true;
-        setStatus("Validating session token...", Theme.primary(240));
-        AccountManager.loginWithSession(username, uuidText, token)
+        setStatus("Checking the token with Mojang...", Theme.primary(240));
+        AccountManager.loginWithSession(token)
                 .whenComplete((account, error) -> this.client.execute(() -> {
                     this.sessionBusy = false;
+                    if (error == null) {
+                        // Applied even if the screen was closed while the token was checked.
+                        AccountManager.get().remember(account);
+                        this.sessionToken.setText("");
+                    }
                     if (this.client.currentScreen != this) {
                         return;
                     }
@@ -673,8 +692,6 @@ public final class AccountManagerScreen extends Screen {
                         setStatus(friendly(error), COLOR_ERROR);
                         return;
                     }
-                    AccountManager.get().remember(account);
-                    this.sessionToken.setText("");
                     setStatus(this.client.world == null
                                     ? "Signed in as " + account.getUsername() + "."
                                     : "Signed in as " + account.getUsername() + " - reconnect to apply.",
@@ -683,57 +700,17 @@ public final class AccountManagerScreen extends Screen {
     }
 
     private void toggleMicrosoft() {
-        if (this.msaBusy) {
-            cancelMicrosoft();
-            return;
+        MicrosoftAuthManager microsoft = MicrosoftAuthManager.get();
+        if (microsoft.busy()) {
+            microsoft.cancel();
+        } else {
+            // Detached: the login keeps polling after this screen closes.
+            microsoft.start();
         }
-        this.msaBusy = true;
-        this.cancelRequested = false;
-        this.deviceCode = null;
-        int generation = ++this.loginGeneration;
-        setStatus("Contacting Microsoft...", Theme.primary(240));
-
-        MicrosoftAuth.login(code -> this.client.execute(() -> {
-                    if (generation != this.loginGeneration || this.client.currentScreen != this) {
-                        return;
-                    }
-                    this.deviceCode = code;
-                    setStatus("Enter this code at " + code.verificationUri() + ".", Theme.primary(240));
-                }),
-                () -> this.closed || this.cancelRequested || generation != this.loginGeneration)
-                .whenComplete((profile, error) -> this.client.execute(() -> {
-                    if (generation != this.loginGeneration) {
-                        return;
-                    }
-                    this.msaBusy = false;
-                    this.deviceCode = null;
-                    if (this.client.currentScreen != this) {
-                        return;
-                    }
-                    if (error != null) {
-                        setStatus(friendly(error), COLOR_ERROR);
-                        return;
-                    }
-                    SavedAccount account = SavedAccount.of(profile.username(), profile.uuid(),
-                            profile.accessToken(), AccountType.MICROSOFT, profile.xuid(), "");
-                    AccountManager.get().remember(account);
-                    setStatus(this.client.world == null
-                                    ? "Signed in as " + profile.username() + "."
-                                    : "Signed in as " + profile.username() + " - reconnect to apply.",
-                            COLOR_SUCCESS);
-                }));
-    }
-
-    private void cancelMicrosoft() {
-        this.cancelRequested = true;
-        this.loginGeneration++;
-        this.msaBusy = false;
-        this.deviceCode = null;
-        setStatus("Login cancelled.", COLOR_MUTED);
     }
 
     private void copyAndOpen() {
-        MicrosoftAuth.DeviceCode code = this.deviceCode;
+        MicrosoftAuth.DeviceCode code = MicrosoftAuthManager.get().deviceCode();
         if (code == null) {
             return;
         }

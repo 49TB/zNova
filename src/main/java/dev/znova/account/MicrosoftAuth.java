@@ -22,8 +22,8 @@ import java.util.function.Consumer;
  * <p>
  * Everything runs on {@link HttpJson#EXECUTOR}: the returned future completes off the game
  * thread, and callers marshal back with {@code MinecraftClient.execute}. {@code cancelled} is
- * polled between requests so closing the screen stops a pending login without leaking a
- * thread.
+ * polled between requests so {@link MicrosoftAuthManager} can abort a login the player
+ * explicitly cancelled without leaking a thread; closing the Account Manager is not a cancel.
  */
 public final class MicrosoftAuth {
     /** Public client id of the official Minecraft launcher; not a secret. */

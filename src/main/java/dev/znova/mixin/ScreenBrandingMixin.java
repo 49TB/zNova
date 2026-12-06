@@ -1,6 +1,7 @@
 package dev.znova.mixin;
 
 import dev.znova.ZNovaClient;
+import dev.znova.gui.AccountManagerScreen;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.Logo;
 import dev.znova.util.RenderUtils;
@@ -36,6 +37,11 @@ public abstract class ScreenBrandingMixin {
                                          float deltaTicks, CallbackInfo ci) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.currentScreen != (Object) this) {
+            return;
+        }
+        // The Account Manager paints its own footer inside the modal. The corner plate would
+        // overlap it at small GUI scales, so this one screen opts out of the branding.
+        if (client.currentScreen instanceof AccountManagerScreen) {
             return;
         }
         TextRenderer textRenderer = client.textRenderer;

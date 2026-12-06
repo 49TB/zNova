@@ -140,61 +140,40 @@ public final class AccountManager {
     }
 
     /**
-     * Validates a pasted username/UUID/access token and produces a saved account.
+     * Resolves a pasted Minecraft access token into a saved account.
      * <p>
-     * When the UUID is blank it is fetched from the Mojang profile endpoint with the token,
-     * which doubles as the token check. When a UUID is supplied the profile call is still
-     * attempted (and its authoritative name/UUID win) but a failure no longer blocks the
-     * login, so tokens issued by third-party session servers keep working.
+     * The token is the only input. The profile endpoint returns the authoritative username
+     * ({@code name}) and UUID ({@code id}), so neither has to be typed by hand; the UUID is
+     * normalised to the dashed form when the account is stored. The request runs on the shared
+     * account executor, so the game thread never waits on the network.
      */
-    public static CompletableFuture<SavedAccount> loginWithSession(String username, String uuidText, String token) {
+    public static CompletableFuture<SavedAccount> loginWithSession(String token) {
         return CompletableFuture.supplyAsync(() -> {
-            String name = username == null ? "" : username.trim();
             String accessToken = token == null ? "" : token.trim();
-            UUID uuid = parseUuid(uuidText);
+            if (accessToken.isEmpty()) {
+                throw new CompletionException(new AuthException("Paste a Minecraft access token."));
+            }
             try {
-                if (!isValidUsername(name)) {
-                    throw new AuthException("Usernames must be 3-16 letters, numbers or underscores.");
+                HttpJson.Response response = HttpJson.get(PROFILE_URL,
+                        java.util.Map.of("Authorization", "Bearer " + accessToken));
+                if (response.status() == 401 || response.status() == 403) {
+                    throw new AuthException("That access token is invalid or has expired. Paste a fresh one.");
                 }
-                if (accessToken.isEmpty()) {
-                    throw new AuthException("Paste a valid access token.");
-                }
-
-                JsonObject profile = null;
-                try {
-                    profile = HttpJson.requireSuccess(
-                            HttpJson.get(PROFILE_URL, java.util.Map.of(
-                                    "Authorization", "Bearer " + accessToken)),
-                            "The access token was rejected.");
-                } catch (AuthException exception) {
-                    if (uuid == null) {
-                        throw exception;
-                    }
-                } catch (IOException exception) {
-                    if (uuid == null) {
-                        throw new AuthException("Could not reach the profile service. Check your connection.", exception);
-                    }
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    throw new AuthException("The login was interrupted.", exception);
-                }
-
-                if (profile != null) {
-                    String resolvedName = HttpJson.string(profile, "name");
-                    if (!resolvedName.isEmpty()) {
-                        name = resolvedName;
-                    }
-                    UUID resolvedUuid = parseUuid(HttpJson.string(profile, "id"));
-                    if (resolvedUuid != null) {
-                        uuid = resolvedUuid;
-                    }
-                }
-                if (uuid == null) {
-                    throw new AuthException("Could not resolve a UUID for this token.");
+                JsonObject profile = HttpJson.requireSuccess(response, "The access token was rejected.");
+                String name = HttpJson.string(profile, "name");
+                UUID uuid = parseUuid(HttpJson.string(profile, "id"));
+                if (uuid == null || name.isBlank()) {
+                    throw new AuthException("Minecraft did not return a profile for this token.");
                 }
                 return SavedAccount.of(name, uuid, accessToken, AccountType.SESSION, "", "");
             } catch (AuthException exception) {
                 throw new CompletionException(exception);
+            } catch (IOException exception) {
+                throw new CompletionException(new AuthException(
+                        "Could not reach the Minecraft profile service. Check your connection.", exception));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new CompletionException(new AuthException("The login was interrupted.", exception));
             }
         }, HttpJson.EXECUTOR);
     }
