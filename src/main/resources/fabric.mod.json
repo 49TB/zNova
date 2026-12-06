@@ -10,6 +10,7 @@
   "contact": {},
   "license": "MIT",
   "environment": "client",
+  "icon": "assets/znova/icon.png",
   "entrypoints": {
     "client": [
       "dev.znova.ZNovaClient"

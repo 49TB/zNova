@@ -9,6 +9,7 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
 import net.minecraft.text.StyleSpriteSource;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 import java.util.Optional;
@@ -17,12 +18,23 @@ import java.util.Optional;
  * The small zNova mark that sits directly before the local player's name.
  * <p>
  * The badge is a single private-use code point ({@code U+E000}) mapped by
- * {@code assets/znova/font/icon.json} to an 8x8 transparent glyph of the zNova logo. Turning it
+ * {@code assets/znova/font/icon.json} to a 9x8 transparent glyph of the zNova emblem. Turning it
  * into text instead of an overlay quad is what makes it safe everywhere the name appears: the
  * chat wraps it with the message, the tab list measures it into the column width, and the
  * nametag submits it in the same draw call as the label, so nothing can overlap the player head
  * or the letters after it.
  * <p>
+ * The glyph is sharp because nothing about it is resampled or filtered:
+ * <ul>
+ *   <li>{@code icon.json} declares one cell, so the PNG <em>is</em> the cell. The bitmap font
+ *       bakes it at {@code scaleFactor == 1} (provider height 8, image height 8), and the atlas
+ *       slot covers the whole file - the full 0..1 UV range of the texture, never a corner.</li>
+ *   <li>Vanilla's {@code GlyphAtlasTexture} allocates a single mip level and samples it with
+ *       {@code FilterMode.NEAREST}, so there is no mip LOD blur when the GUI scale enlarges the
+ *       glyph.</li>
+ *   <li>The texture itself is hand-drawn pixel art with hard alpha. An averaged downscale of the
+ *       large logo is what previously produced an unreadable grey smudge at this size.</li>
+ * </ul>
  * Interpolated styles are kept as they are (team colours, hover and click events), so the badge
  * never restyles a message; only the badge segment itself is forced onto the icon font.
  */
@@ -32,8 +44,20 @@ public final class NameBadge {
     /** Font that maps {@link #GLYPH} to {@code textures/font/znova_icon.png}. */
     public static final Identifier FONT = Identifier.of(ZNovaClient.MOD_ID, "icon");
 
-    private static final Style BADGE_STYLE =
-            Style.EMPTY.withFont(new StyleSpriteSource.Font(FONT));
+    /**
+     * The colours live in the texture, and a bitmap glyph is tinted by the text colour it is asked
+     * to draw in: the tab list draws names in team grey and chat in the message's own colour, both
+     * of which would wash the emblem out. Pinning white keeps the badge identical everywhere.
+     */
+    private static final Style BADGE_STYLE = Style.EMPTY
+            .withFont(new StyleSpriteSource.Font(FONT))
+            .withColor(Formatting.WHITE)
+            // A bold or underlined name would otherwise inherit onto the mark: bold draws the
+            // glyph twice one pixel apart, which turns a 9x8 emblem into a smudge.
+            .withBold(false)
+            .withItalic(false)
+            .withUnderline(false)
+            .withStrikethrough(false);
 
     private NameBadge() {
     }
