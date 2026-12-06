@@ -1,5 +1,6 @@
 package dev.znova.util;
 
+import dev.znova.gui.AccountManagerScreen;
 import dev.znova.gui.ClickGuiScreen;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -103,7 +104,8 @@ public final class RenderUtils {
         MinecraftClient client = MinecraftClient.getInstance();
         return client != null
                 && (client.currentScreen instanceof TitleScreen
-                || client.currentScreen instanceof ClickGuiScreen);
+                || client.currentScreen instanceof ClickGuiScreen
+                || client.currentScreen instanceof AccountManagerScreen);
     }
 
     /** Anti-aliased rounded rectangle. Radius is clamped to half of the shorter side. */
