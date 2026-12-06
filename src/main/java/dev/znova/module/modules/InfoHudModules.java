@@ -5,6 +5,7 @@ import dev.znova.module.Category;
 import dev.znova.util.ClickTracker;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.RenderUtils;
+import dev.znova.util.Theme;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.option.KeyBinding;
@@ -29,7 +30,7 @@ public final class InfoHudModules {
 
     private abstract static class TextHud extends HudModule {
         private TextHud(String name, String description) {
-            super(name, Category.INFORMATION, description);
+            super(name, Category.OVERLAY, description);
         }
 
         protected abstract String getText();
@@ -103,7 +104,7 @@ public final class InfoHudModules {
 
     public static final class Coordinates extends HudModule {
         public Coordinates() {
-            super("Coordinates", Category.INFORMATION, "Your block coordinates.");
+            super("Coordinates", Category.OVERLAY, "Your block coordinates.");
         }
 
         @Override
@@ -141,7 +142,7 @@ public final class InfoHudModules {
         private static final int GAP = 2;
 
         public Keystrokes() {
-            super("Keystrokes", Category.INFORMATION, "Live movement and mouse button indicators using your own keybinds.");
+            super("Keystrokes", Category.OVERLAY, "Live movement and mouse button indicators using your own keybinds.");
         }
 
         private static int rowWidth() {
@@ -186,7 +187,7 @@ public final class InfoHudModules {
 
         private void drawKey(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
                              String label, boolean down) {
-            int fill = down ? ColorUtils.rgba(ColorUtils.CYAN, 175) : ColorUtils.rgba(0xFFFFFF, 20);
+            int fill = down ? Theme.primary(175) : ColorUtils.rgba(0xFFFFFF, 20);
             RenderUtils.roundedRect(context, x, y, width, KEY, 3.5F, fill);
             if (!down) {
                 RenderUtils.roundedBorder(context, x, y, width, KEY, 3.5F, 1.0F,
@@ -267,7 +268,7 @@ public final class InfoHudModules {
         private static final int ROW = 10;
 
         public Armor() {
-            super("Armor Status", Category.INFORMATION, "Durability of your four armour pieces.");
+            super("Armor Status", Category.OVERLAY, "Durability of your four armour pieces.");
         }
 
         @Override

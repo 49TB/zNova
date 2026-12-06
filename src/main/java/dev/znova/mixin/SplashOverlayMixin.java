@@ -4,6 +4,7 @@ import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.Logo;
 import dev.znova.util.RenderUtils;
+import dev.znova.util.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -79,7 +80,7 @@ public abstract class SplashOverlayMixin {
         // Ambient cyan bloom behind the mark, pulsing gently.
         RenderUtils.glow(context, centerX - logoWidth * 0.7F, logoTop - 18.0F,
                 logoWidth * 1.4F, logoHeight + 36.0F, logoHeight * 0.4F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(22.0F + 14.0F * pulse)), fade),
+                ColorUtils.scaleAlpha(Theme.primary(Math.round(22.0F + 14.0F * pulse)), fade),
                 9, logoHeight * 0.3F);
 
         Logo.drawCentered(context, centerX, logoTop, logoHeight, fade, true);
@@ -107,7 +108,7 @@ public abstract class SplashOverlayMixin {
         float progressValue = MathHelper.clamp(this.znovaDisplayedProgress, 0.0F, 1.0F);
 
         RenderUtils.glow(context, barX, barY, barWidth, barHeight, 3.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(24.0F + 18.0F * pulse)), fade),
+                ColorUtils.scaleAlpha(Theme.primary(Math.round(24.0F + 18.0F * pulse)), fade),
                 5, 8.0F);
         RenderUtils.roundedRect(context, barX, barY, barWidth, barHeight, 3.0F,
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x0E1219, 255), fade));
@@ -121,8 +122,8 @@ public abstract class SplashOverlayMixin {
         float fillWidth = innerWidth * progressValue;
         if (fillWidth > 1.5F) {
             RenderUtils.roundedHorizontalGradient(context, innerX, innerY, fillWidth, innerHeight, 2.0F,
-                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 255), fade),
-                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.VIOLET, 255), fade));
+                    ColorUtils.scaleAlpha(Theme.left(255), fade),
+                    ColorUtils.scaleAlpha(Theme.right(255), fade));
 
             // Travelling highlight so the bar always feels alive.
             float phase = (time % 1700L) / 1700.0F;
@@ -136,7 +137,7 @@ public abstract class SplashOverlayMixin {
 
             // Bright leading head.
             RenderUtils.glow(context, innerX + fillWidth - 3.0F, innerY - 2.0F, 6.0F, innerHeight + 4.0F, 3.0F,
-                    ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, Math.round(120.0F * pulse)), fade),
+                    ColorUtils.scaleAlpha(Theme.primary(Math.round(120.0F * pulse)), fade),
                     3, 4.0F);
             RenderUtils.roundedRect(context, innerX + fillWidth - 1.5F, innerY - 1.0F, 1.5F, innerHeight + 2.0F,
                     0.75F, ColorUtils.scaleAlpha(0xFFFFFFFF, fade));
@@ -144,7 +145,7 @@ public abstract class SplashOverlayMixin {
 
         RenderUtils.textCentered(context, textRenderer, Math.round(progressValue * 100.0F) + "%",
                 centerX, barY + barHeight + 7.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 200), fade), false);
+                ColorUtils.scaleAlpha(Theme.primary(200), fade), false);
 
         // Corner captions.
         RenderUtils.text(context, textRenderer, Brand.FOOTER, 10.0F, screenHeight - 18.0F,

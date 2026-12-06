@@ -1,22 +1,26 @@
 package dev.znova.module;
 
-import dev.znova.util.ColorUtils;
-
-/** ClickGUI categories, in sidebar order. */
+/**
+ * ClickGUI categories, in sidebar order.
+ * <p>
+ * The category no longer owns a colour: every accent in the client comes from the
+ * {@link dev.znova.module.modules.ThemeModule}, so switching presets recolours the whole
+ * sidebar and every card at once. A category only keeps its label and its single-glyph icon.
+ */
 public enum Category {
-    PERFORMANCE("Performance", "P", ColorUtils.rgba(0x7CFFB2, 255)),
-    VISUAL("Visual", "V", ColorUtils.rgba(ColorUtils.CYAN, 255)),
-    UTILITY("Utility", "U", ColorUtils.rgba(ColorUtils.VIOLET, 255)),
-    INFORMATION("Information", "I", ColorUtils.rgba(0xFFB86B, 255));
+    PERFORMANCE("Performance", "P"),
+    VISUAL("Visual", "V"),
+    UTILITY("Utility", "U"),
+    OVERLAY("Overlay", "O"),
+    COSMETICS("Cosmetics", "C"),
+    CLIENT("Client", "S");
 
     private final String displayName;
     private final String icon;
-    private final int accentColor;
 
-    Category(String displayName, String icon, int accentColor) {
+    Category(String displayName, String icon) {
         this.displayName = displayName;
         this.icon = icon;
-        this.accentColor = accentColor;
     }
 
     public String getDisplayName() {
@@ -26,10 +30,5 @@ public enum Category {
     /** Single glyph used on the sidebar tabs and module cards. */
     public String getIcon() {
         return this.icon;
-    }
-
-    /** Accent colour as full ARGB. */
-    public int getAccentColor() {
-        return this.accentColor;
     }
 }

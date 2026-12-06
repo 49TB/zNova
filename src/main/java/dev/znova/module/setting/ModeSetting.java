@@ -11,6 +11,10 @@ public final class ModeSetting extends Setting {
     private final List<String> modes;
     private final int defaultValue;
     private int index;
+    /** True once a valid mode name was restored from a config file. */
+    private boolean loaded;
+    /** Optional observer notified after the player changes the mode (never during load). */
+    private Runnable changeListener;
 
     public ModeSetting(String name, int defaultIndex, String... modes) {
         super(name);
@@ -34,6 +38,14 @@ public final class ModeSetting extends Setting {
         return this.modes;
     }
 
+    /**
+     * Whether {@link #fromJson} restored a known mode. A config without a Preset key, or
+     * with an unknown name, keeps the colours it saved instead of snapping to a preset.
+     */
+    public boolean wasLoaded() {
+        return this.loaded;
+    }
+
     public void cycle() {
         setIndex(this.index + 1);
     }
@@ -49,6 +61,22 @@ public final class ModeSetting extends Setting {
         }
         this.index = next;
         ConfigManager.save();
+        if (this.changeListener != null) {
+            this.changeListener.run();
+        }
+    }
+
+    /**
+     * Changes the selected mode without writing the config, for callers that already have a
+     * coalesced save pending or must not touch the disk from a render path.
+     */
+    public void setIndexSilently(int index) {
+        this.index = Math.floorMod(index, this.modes.size());
+    }
+
+    /** Registers an observer that runs after every successful mode change. */
+    public void setChangeListener(Runnable listener) {
+        this.changeListener = listener;
     }
 
     public void reset() {
@@ -70,6 +98,7 @@ public final class ModeSetting extends Setting {
         if (element != null && element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
             int index = this.modes.indexOf(element.getAsString());
             if (index >= 0) {
+                this.loaded = true;
                 setIndex(index);
             }
         }

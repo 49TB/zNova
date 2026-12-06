@@ -127,6 +127,25 @@ public final class RenderUtils {
         paint(context, x, y, width, height, radius, color, Math.max(1.0F, thickness));
     }
 
+    /**
+     * Anti-aliased rounded outline whose left and right edges carry different colours.
+     * <p>
+     * On the SDF path the shader already interpolates the per-vertex colour, so a gradient
+     * border costs exactly the same single quad as a solid one. The CPU fallback uses the
+     * midpoint colour, which only affects surfaces that do not use the SDF pass.
+     */
+    public static void roundedBorderGradient(DrawContext context, float x, float y, float width,
+                                             float height, float radius, float thickness,
+                                             int leftColor, int rightColor) {
+        if (useSdf()) {
+            SdfRenderer.borderGradient(context, x, y, width, height, radius,
+                    Math.max(1.0F, thickness), leftColor, rightColor);
+            return;
+        }
+        roundedBorder(context, x, y, width, height, radius, thickness,
+                ColorUtils.lerp(leftColor, rightColor, 0.5F));
+    }
+
     /** Anti-aliased circle. */
     public static void circle(DrawContext context, float centerX, float centerY, float radius, int color) {
         roundedRect(context, centerX - radius, centerY - radius, radius * 2.0F, radius * 2.0F, radius, color);

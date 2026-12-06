@@ -2,6 +2,7 @@ package dev.znova.mixin;
 
 import dev.znova.util.ColorUtils;
 import dev.znova.util.RenderUtils;
+import dev.znova.util.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -71,16 +72,19 @@ public abstract class PressableWidgetMixin {
             fill = highlighted ? ColorUtils.rgba(0x16212F, 236) : ColorUtils.rgba(0x0B0E15, 212);
         }
         RenderUtils.roundedRect(context, x, y, width, height, 4.5F, fill);
-        RenderUtils.roundedBorder(context, x, y, width, height, 4.5F, 1.0F,
-                enabled && highlighted
-                        ? ColorUtils.rgba(ColorUtils.CYAN, 160)
-                        : ColorUtils.rgba(0xFFFFFF, enabled ? 26 : 14));
+        if (enabled && highlighted) {
+            RenderUtils.roundedBorderGradient(context, x, y, width, height, 4.5F, 1.0F,
+                    Theme.left(160), Theme.right(160));
+        } else {
+            RenderUtils.roundedBorder(context, x, y, width, height, 4.5F, 1.0F,
+                    ColorUtils.rgba(0xFFFFFF, enabled ? 26 : 14));
+        }
 
         if (enabled && highlighted) {
             RenderUtils.glow(context, x, y, width, height, 4.5F,
-                    ColorUtils.rgba(ColorUtils.CYAN, 38), 4, 6.0F);
+                    Theme.primary(38), 4, 6.0F);
             RenderUtils.roundedRect(context, x + 2.0F, y + 4.0F, 2.0F, height - 8.0F, 1.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, 225));
+                    Theme.primary(225));
         }
 
         int labelWidth = textRenderer.getWidth(label);

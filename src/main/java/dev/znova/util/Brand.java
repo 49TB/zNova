@@ -13,11 +13,12 @@ import net.minecraft.util.math.MathHelper;
  * or spacing change in the client's identity only has to be made once.
  */
 public final class Brand {
-    /** Bottom-corner branding, e.g. {@code zNova Client v2.2}. */
+    /** Bottom-corner branding, e.g. {@code zNova Client v2.2.1}. */
     public static final String FOOTER = "zNova Client v" + ZNovaClient.VERSION;
 
-    private static final String TAGLINE = "MINECRAFT UTILITY CLIENT";
-    private static final int TAGLINE_SPACING = 3;
+    /** The startup/home screen subtitle, exactly as the client is named. */
+    private static final String TAGLINE = "zNova Client";
+    private static final int TAGLINE_SPACING = 2;
     private static final int GRID_SPACING = 48;
 
     private Brand() {
@@ -51,9 +52,9 @@ public final class Brand {
         }
 
         RenderUtils.glow(context, width / 2.0F - 220.0F, height * 0.05F, 440.0F, 150.0F, 74.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.CYAN, 26), fade), 8, 48.0F);
+                ColorUtils.scaleAlpha(Theme.primary(26), fade), 8, 48.0F);
         RenderUtils.glow(context, width * 0.83F, height * 0.7F, 280.0F, 190.0F, 84.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(ColorUtils.VIOLET, 24), fade), 7, 42.0F);
+                ColorUtils.scaleAlpha(Theme.right(24), fade), 7, 42.0F);
 
         // Soft vignette keeps the centre of the screen the brightest area.
         context.fillGradient(0, 0, width, Math.round(height * 0.14F),
@@ -64,7 +65,7 @@ public final class Brand {
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x000000, 140), fade));
     }
 
-    /** Draws the letter-spaced "MINECRAFT UTILITY CLIENT" caption centred on {@code centerX}. */
+    /** Draws the letter-spaced "zNova Client" caption centred on {@code centerX}. */
     public static void tagline(DrawContext context, TextRenderer textRenderer, float centerX,
                                float y, float opacity) {
         float fade = MathHelper.clamp(opacity, 0.0F, 1.0F);

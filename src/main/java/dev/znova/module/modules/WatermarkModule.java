@@ -27,7 +27,7 @@ public final class WatermarkModule extends HudModule {
 
     public WatermarkModule() {
         // Starts without the plate so the transparent mark blends into the game by default.
-        super("Watermark", Category.INFORMATION, "The zNova logo badge.", true, false);
+        super("Watermark", Category.OVERLAY, "The zNova logo badge.", true, false);
     }
 
     private float logoHeight() {

@@ -16,6 +16,8 @@ import java.util.Locale;
 public final class ColorSetting extends Setting {
     private final int defaultColor;
     private int color;
+    /** Optional observer notified after the player changes the colour (never during load). */
+    private Runnable changeListener;
 
     public ColorSetting(String name, int defaultColor) {
         super(name);
@@ -34,6 +36,14 @@ public final class ColorSetting extends Setting {
         this.color = color;
         // Coalesced: dragging a channel fires on every mouse event.
         ConfigManager.requestSave();
+        if (this.changeListener != null) {
+            this.changeListener.run();
+        }
+    }
+
+    /** Registers an observer that runs after every successful colour change. */
+    public void setChangeListener(Runnable listener) {
+        this.changeListener = listener;
     }
 
     /** @param channel 0 = red, 1 = green, 2 = blue, 3 = alpha */

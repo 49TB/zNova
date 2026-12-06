@@ -13,10 +13,6 @@ public final class ColorUtils {
     public static final int BACKGROUND = 0x0A0A0F;
     /** Glass panel tint: rgb(15, 15, 25). */
     public static final int PANEL = 0x0F0F19;
-    /** Neon cyan accent. */
-    public static final int CYAN = 0x00F0FF;
-    /** Neon violet accent. */
-    public static final int VIOLET = 0x8B5CF6;
 
     private ColorUtils() {
     }

@@ -10,6 +10,7 @@ import dev.znova.util.Animation;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.KeyNames;
 import dev.znova.util.RenderUtils;
+import dev.znova.util.Theme;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
 
@@ -22,7 +23,7 @@ import java.util.Map;
 
 /**
  * The classic client array list: every enabled module in a compact column, each row with a
- * dark translucent plate and a glowing cyan accent bar.
+ * dark translucent plate and a themed accent bar.
  * <p>
  * It is a regular {@link HudModule}, so the HUD editor can drag it like any other element
  * and its position lives in {@link dev.znova.hud.HudLayout}. Rows are sorted by text width
@@ -40,7 +41,7 @@ public final class ArrayListModule extends HudModule {
     private final Map<Module, Entry> entries = new LinkedHashMap<>();
 
     public ArrayListModule() {
-        super("ArrayList", Category.INFORMATION,
+        super("ArrayList", Category.OVERLAY,
                 "Draggable list of every enabled module, sorted by width.", false);
     }
 
@@ -53,6 +54,9 @@ public final class ArrayListModule extends HudModule {
         }
         int widest = MIN_WIDTH - TEXT_PADDING * 2;
         for (Module module : manager.getModules()) {
+            if (!module.isHudListed()) {
+                continue;
+            }
             // Include rows that are still fading out, so they never paint outside the plate.
             if (module.isEnabled() || this.entries.containsKey(module)) {
                 widest = Math.max(widest, rowTextWidth(textRenderer, module));
@@ -74,7 +78,7 @@ public final class ArrayListModule extends HudModule {
         }
         int count = 0;
         for (Module module : manager.getModules()) {
-            if (module.isEnabled()) {
+            if (module.isHudListed() && module.isEnabled()) {
                 count++;
             }
         }
@@ -127,16 +131,16 @@ public final class ArrayListModule extends HudModule {
 
             float barX = plateX + plateWidth - 2.0F;
             RenderUtils.glow(context, barX, rowY + 1.0F, 2.0F, ROW_HEIGHT - 2.0F, 1.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, Math.round(95.0F * visibility)), 3, 2.0F);
+                    Theme.primary(Math.round(95.0F * visibility)), 3, 2.0F);
             RenderUtils.roundedRect(context, barX, rowY + 1.0F, 2.0F, ROW_HEIGHT - 2.0F, 1.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, Math.round(255.0F * visibility)));
+                    Theme.primary(Math.round(255.0F * visibility)));
 
             float textRight = plateX + plateWidth - 7.0F;
             float textY = rowY + (ROW_HEIGHT - 8) / 2.0F;
             if (row.keyText != null) {
                 int keyWidth = textRenderer.getWidth(row.keyText);
                 RenderUtils.text(context, textRenderer, row.keyText, textRight - keyWidth, textY,
-                        ColorUtils.rgba(ColorUtils.CYAN, Math.round(220.0F * visibility)), false);
+                        Theme.primary(Math.round(220.0F * visibility)), false);
                 textRight -= keyWidth + KEY_GAP;
             }
             RenderUtils.text(context, textRenderer, row.name,
@@ -150,6 +154,13 @@ public final class ArrayListModule extends HudModule {
     private void sync(ModuleManager manager) {
         for (Module module : manager.getModules()) {
             Entry entry = this.entries.get(module);
+            if (!module.isHudListed()) {
+                if (entry != null) {
+                    entry.active = false;
+                    entry.animation.setTarget(0.0F);
+                }
+                continue;
+            }
             if (module.isEnabled()) {
                 if (entry == null) {
                     entry = new Entry(module);

@@ -10,33 +10,36 @@ import dev.znova.module.setting.ModeSetting;
 import dev.znova.module.setting.Setting;
 import dev.znova.module.setting.SliderSetting;
 import dev.znova.module.setting.TextSetting;
+import dev.znova.module.modules.ThemeModule;
 import dev.znova.util.Animation;
 import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.KeyNames;
 import dev.znova.util.RenderUtils;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.Click;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.input.KeyInput;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
+import dev.znova.util.Theme;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.input.KeyInput;
+import net.minecraft.client.gui.Click;
+import net.minecraft.text.Text;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.gui.screen.Screen;
 
 /**
  * The zNova ClickGUI: a centered, rounded glass window in the style of modern client menus.
  * <p>
  * The primary layer shows a search bar, a category sidebar and one smoothly scrolling grid of
- * module cards with their toggle switches. Left-clicking a card toggles its module in place;
- * right-clicking a card (or clicking its gear) slides the content area to a secondary
+ * module cards with their toggle switches. Left-clicking a normal card toggles its module in
+ * place (configuration-only cards such as Theme open their settings instead); right-clicking a
+ * card (or clicking its gear) slides the content area to a secondary
  * settings layer with a back button, the universal keybind and every module setting,
  * including four-channel colour pickers. A HUD editor button in the header opens the
  * drag-and-drop HUD layout screen.
@@ -66,6 +69,20 @@ public final class ClickGuiScreen extends Screen {
     private static final float ROW_BOOLEAN = 22.0F;
     private static final float ROW_SLIDER = 26.0F;
     private static final float ROW_COLOR = 36.0F;
+
+    private static final float COSMETICS_BANNER = 44.0F;
+    private static final float COSMETICS_TILE = 46.0F;
+    private static final float COSMETICS_GAP = 6.0F;
+    /** Preview names, paired with a single-glyph icon that fits the default font. */
+    private static final String[][] COSMETICS_FEATURES = {
+            {"C", "Custom Capes"},
+            {"P", "Companions"},
+            {"K", "Cloaks"},
+            {"H", "Hats"},
+            {"W", "Wings"},
+            {"S", "Custom Sky"},
+            {"T", "Custom Block/Item Textures"}
+    };
 
     private static final float HUD_BUTTON_WIDTH = 50.0F;
     private static final float HUD_BUTTON_HEIGHT = 18.0F;
@@ -213,10 +230,17 @@ public final class ClickGuiScreen extends Screen {
         this.gridWidth = Math.max(40.0F, this.contentWidth - SCROLLBAR_GUTTER);
 
         this.tabs.clear();
+        // Six categories instead of four: shrink the tab strip on short windows so it can
+        // never run under the footer, while keeping the 28px row on normal resolutions.
+        int tabCount = Category.values().length;
+        float tabSpace = Math.max(40.0F,
+                this.panelHeight - HEADER_HEIGHT - FOOTER_HEIGHT - 12.0F);
+        float tabHeight = MathHelper.clamp((tabSpace - (tabCount - 1) * 4.0F) / tabCount,
+                16.0F, 28.0F);
         float tabY = this.panelY + HEADER_HEIGHT + 8.0F;
         for (Category value : Category.values()) {
-            this.tabs.add(new Tab(value, this.panelX + 8.0F, tabY, this.sidebarWidth - 16.0F, 28.0F));
-            tabY += 32.0F;
+            this.tabs.add(new Tab(value, this.panelX + 8.0F, tabY, this.sidebarWidth - 16.0F, tabHeight));
+            tabY += tabHeight + 4.0F;
         }
 
         layoutCards();
@@ -228,6 +252,10 @@ public final class ClickGuiScreen extends Screen {
         this.matchCount = 0;
         this.gridMaxScroll = 0.0F;
         if (this.settingsView) {
+            return;
+        }
+        if (isCosmeticsPreview()) {
+            layoutCosmetics();
             return;
         }
 
@@ -255,6 +283,35 @@ public final class ClickGuiScreen extends Screen {
         }
     }
 
+    /** The Cosmetics tab is a curated preview until its modules land. */
+    private boolean isCosmeticsPreview() {
+        return this.category == Category.COSMETICS && this.query.trim().isEmpty();
+    }
+
+    private void layoutCosmetics() {
+        this.matchCount = COSMETICS_FEATURES.length;
+        int columns = cosmeticsColumns(this.gridWidth);
+        int rows = (COSMETICS_FEATURES.length + columns - 1) / columns;
+        float blockHeight = COSMETICS_BANNER + 10.0F + rows * COSMETICS_TILE
+                + (rows - 1) * COSMETICS_GAP;
+        float viewport = Math.max(0.0F, this.gridBottom - this.gridTop);
+        this.gridMaxScroll = Math.max(0.0F, blockHeight - viewport);
+    }
+
+    private static int cosmeticsColumns(float width) {
+        return width >= 250.0F ? 2 : 1;
+    }
+
+    private static int presetColumns(float width) {
+        return width >= 300.0F ? 3 : 2;
+    }
+
+    private static float presetRowHeight(float width) {
+        int columns = presetColumns(width);
+        int rows = (ThemeModule.Preset.values().length + columns - 1) / columns;
+        return 12.0F + rows * 22.0F + (rows - 1) * 4.0F + 10.0F;
+    }
+
     private void layoutRows() {
         this.rows.clear();
         if (!this.settingsView || this.selected == null) {
@@ -267,9 +324,21 @@ public final class ClickGuiScreen extends Screen {
         float width = this.contentWidth;
         float y = listTop;
 
-        this.rows.add(new Row(RowKind.KEYBIND, null, x, y, width, ROW_KEYBIND));
-        y += ROW_KEYBIND + 2.0F;
+        ThemeModule theme = this.selected instanceof ThemeModule module ? module : null;
+        if (theme != null) {
+            // The preset chips replace both the (meaningless) global keybind and the plain
+            // mode row: six swatches are far easier to read than cycling a single chip.
+            float presetHeight = presetRowHeight(width);
+            this.rows.add(new Row(RowKind.PRESETS, null, x, y, width, presetHeight));
+            y += presetHeight + 2.0F;
+        } else {
+            this.rows.add(new Row(RowKind.KEYBIND, null, x, y, width, ROW_KEYBIND));
+            y += ROW_KEYBIND + 2.0F;
+        }
         for (Setting setting : this.selected.getSettings()) {
+            if (theme != null && setting == theme.presetSetting()) {
+                continue;
+            }
             if (setting instanceof TextSetting) {
                 this.rows.add(new Row(RowKind.TEXT, setting, x, y, width, ROW_BOOLEAN));
                 y += ROW_BOOLEAN + 2.0F;
@@ -352,11 +421,11 @@ public final class ClickGuiScreen extends Screen {
         context.fill(0, 0, this.width, this.height, ColorUtils.rgba(0x04040A, 120));
 
         RenderUtils.glow(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 14.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 24), 4, 9.0F);
+                Theme.primary(24), 4, 9.0F);
         RenderUtils.roundedRect(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 13.0F,
                 ColorUtils.rgba(0x0B0B13, 244));
-        RenderUtils.roundedBorder(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 13.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 52));
+        RenderUtils.roundedBorderGradient(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight,
+                13.0F, 1.0F, Theme.left(52), Theme.right(52));
         RenderUtils.hairline(context, this.panelX + 28.0F, this.panelY + 1.2F, this.panelWidth - 56.0F,
                 ColorUtils.rgba(0xFFFFFF, 30));
 
@@ -382,14 +451,15 @@ public final class ClickGuiScreen extends Screen {
             RenderUtils.text(context, textRenderer, "CLIENT", this.panelX + 21.0F + wordmarkWidth,
                     this.panelY + 13.0F, ColorUtils.rgba(0x6C7787, 210), false);
         }
-        RenderUtils.roundedRect(context, this.panelX + 16.0F, this.panelY + 24.0F, 14.0F, 1.5F, 0.75F,
-                ColorUtils.rgba(ColorUtils.CYAN, 220));
+        RenderUtils.roundedHorizontalGradient(context, this.panelX + 16.0F, this.panelY + 24.0F,
+                14.0F, 1.5F, 0.75F, Theme.left(220), Theme.right(220));
 
         boolean searchHover = isInside(mouseX, mouseY, this.searchX, this.searchY, this.searchWidth, this.searchHeight);
         RenderUtils.roundedRect(context, this.searchX, this.searchY, this.searchWidth, this.searchHeight, 6.0F,
                 ColorUtils.rgba(0xFFFFFF, this.searchFocused ? 20 : searchHover ? 16 : 9));
-        RenderUtils.roundedBorder(context, this.searchX, this.searchY, this.searchWidth, this.searchHeight, 6.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, this.searchFocused ? 135 : searchHover ? 70 : 32));
+        int searchAccent = this.searchFocused ? 135 : searchHover ? 70 : 32;
+        RenderUtils.roundedBorderGradient(context, this.searchX, this.searchY, this.searchWidth, this.searchHeight,
+                6.0F, 1.0F, Theme.left(searchAccent), Theme.right(searchAccent));
 
         String field;
         int fieldColor;
@@ -411,11 +481,11 @@ public final class ClickGuiScreen extends Screen {
         boolean hudHover = hudAvailable && isInside(mouseX, mouseY, this.hudButtonX, this.hudButtonY,
                 HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT);
         RenderUtils.roundedRect(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT, 5.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? (hudHover ? 58 : 26) : 10));
+                Theme.primary(hudAvailable ? (hudHover ? 58 : 26) : 10));
         RenderUtils.roundedBorder(context, this.hudButtonX, this.hudButtonY, HUD_BUTTON_WIDTH, HUD_BUTTON_HEIGHT,
-                5.0F, 1.0F, ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? (hudHover ? 150 : 60) : 26));
+                5.0F, 1.0F, Theme.primary(hudAvailable ? (hudHover ? 150 : 60) : 26));
         RenderUtils.textCentered(context, textRenderer, "HUD", this.hudButtonX + HUD_BUTTON_WIDTH / 2.0F,
-                this.hudButtonY + 5.0F, ColorUtils.rgba(ColorUtils.CYAN, hudAvailable ? 245 : 70), false);
+                this.hudButtonY + 5.0F, Theme.primary(hudAvailable ? 245 : 70), false);
 
         RenderUtils.hairline(context, this.panelX + 8.0F, this.panelY + HEADER_HEIGHT - 2.0F,
                 this.panelWidth - 16.0F, ColorUtils.rgba(0xFFFFFF, 16));
@@ -431,11 +501,12 @@ public final class ClickGuiScreen extends Screen {
             boolean hover = isInside(mouseX, mouseY, tab.x, tab.y, tab.width, tab.height);
             if (active) {
                 RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 7.0F,
-                        ColorUtils.rgba(tab.category.getAccentColor(), 32));
-                RenderUtils.roundedBorder(context, tab.x, tab.y, tab.width, tab.height, 7.0F, 1.0F,
-                        ColorUtils.rgba(tab.category.getAccentColor(), 80));
-                RenderUtils.roundedRect(context, tab.x + 3.0F, tab.y + 7.0F, 2.0F, tab.height - 14.0F, 1.0F,
-                        tab.category.getAccentColor());
+                        Theme.primary(32));
+                RenderUtils.roundedBorderGradient(context, tab.x, tab.y, tab.width, tab.height, 7.0F, 1.0F,
+                        Theme.left(80), Theme.right(80));
+                float railY = tab.y + Math.max(3.0F, (tab.height - 14.0F) / 2.0F);
+                RenderUtils.roundedRect(context, tab.x + 3.0F, railY, 2.0F,
+                        Math.max(6.0F, tab.height - 14.0F), 1.0F, Theme.primary());
             } else if (hover) {
                 RenderUtils.roundedRect(context, tab.x, tab.y, tab.width, tab.height, 7.0F,
                         ColorUtils.rgba(0xFFFFFF, 10));
@@ -444,26 +515,29 @@ public final class ClickGuiScreen extends Screen {
             // On a very narrow window the icon and count give way so the full name still fits.
             boolean compact = tab.width < 108.0F;
             float labelX = compact ? tab.x + 10.0F : tab.x + 31.0F;
+            float textY = tab.y + (tab.height - 8.0F) / 2.0F;
             if (!compact) {
-                RenderUtils.roundedRect(context, tab.x + 9.0F, tab.y + 6.0F, 16.0F, 16.0F, 4.0F,
-                        ColorUtils.rgba(tab.category.getAccentColor(), active ? 68 : 26));
+                float iconY = tab.y + (tab.height - 16.0F) / 2.0F;
+                RenderUtils.roundedRect(context, tab.x + 9.0F, iconY, 16.0F, 16.0F, 4.0F,
+                        Theme.primary(active ? 68 : 26));
                 RenderUtils.textCentered(context, textRenderer, tab.category.getIcon(), tab.x + 17.0F,
-                        tab.y + 10.0F, tab.category.getAccentColor(), false);
+                        iconY + 4.0F, Theme.primary(), false);
             }
 
             int count = ZNovaClient.getModuleManager() == null ? 0
                     : ZNovaClient.getModuleManager().getModules(tab.category).size();
-            String countText = String.valueOf(count);
+            String countText = tab.category == Category.COSMETICS ? "SOON" : String.valueOf(count);
             float countX = tab.x + tab.width - 8.0F - textRenderer.getWidth(countText);
             // The label gets its own column that always ends before the count.
             float labelEnd = compact ? tab.x + tab.width - 10.0F : countX - 6.0F;
             String label = RenderUtils.fit(textRenderer, tab.category.getDisplayName(), labelEnd - labelX);
-            RenderUtils.text(context, textRenderer, label, labelX, tab.y + 10.0F,
+            RenderUtils.text(context, textRenderer, label, labelX, textY,
                     ColorUtils.rgba(active ? 0xF2FBFF : 0x9AA5B5, 235), false);
             if (!compact) {
-                RenderUtils.text(context, textRenderer, countText, countX, tab.y + 10.0F,
-                        ColorUtils.rgba(active ? tab.category.getAccentColor() : 0x6C7787,
-                                active ? 230 : 190), false);
+                int countColor = active
+                        ? Theme.withAlpha(Theme.primary(), 230)
+                        : ColorUtils.rgba(0x6C7787, 190);
+                RenderUtils.text(context, textRenderer, countText, countX, textY, countColor, false);
             }
         }
     }
@@ -475,7 +549,12 @@ public final class ClickGuiScreen extends Screen {
         RenderUtils.text(context, textRenderer, heading, this.contentX + offset, this.contentY + 2.0F,
                 0xFFF7FDFF, false);
         if (this.query.isEmpty()) {
-            String summary = this.matchCount == 1 ? "1 module" : this.matchCount + " modules";
+            String summary;
+            if (isCosmeticsPreview()) {
+                summary = "Preview";
+            } else {
+                summary = this.matchCount == 1 ? "1 module" : this.matchCount + " modules";
+            }
             RenderUtils.text(context, textRenderer, summary,
                     this.contentX + this.contentWidth - textRenderer.getWidth(summary) + offset,
                     this.contentY + 3.0F, ColorUtils.rgba(0x6C7787, 210), false);
@@ -492,97 +571,161 @@ public final class ClickGuiScreen extends Screen {
         float viewportHeight = this.gridBottom - this.gridTop;
         boolean inViewport = isInsideGridViewport(mouseX, mouseY);
 
-        if (this.cards.isEmpty()) {
-            String empty = this.query.isEmpty() ? "No modules in this category" : "No modules match \"" + this.query + "\"";
-            RenderUtils.textCentered(context, textRenderer,
-                    RenderUtils.fit(textRenderer, empty, this.contentWidth - 20.0F),
-                    this.contentX + this.contentWidth / 2.0F + offset,
-                    this.gridTop + viewportHeight / 2.0F - 4.0F,
-                    ColorUtils.rgba(0x7C8797, 220), false);
-        }
-
-        for (Card card : this.cards) {
-            CardGeometry geometry = cardGeometry(card, offset);
-            float x = geometry.x();
-            float y = geometry.y();
-            if (y + card.height < this.gridTop || y > this.gridBottom) {
-                continue;
-            }
-            boolean hover = inViewport && isInside(mouseX, mouseY, x, y, card.width, card.height);
-            boolean on = card.module.isEnabled();
-            float switchAmount = switchAmount(card.module);
-            int accent = card.module.getCategory().getAccentColor();
-
-            int fill = on
-                    ? ColorUtils.lerp(ColorUtils.rgba(0xFFFFFF, 12), ColorUtils.rgba(accent, 22), 0.55F)
-                    : ColorUtils.rgba(0xFFFFFF, hover ? 16 : 8);
-            RenderUtils.roundedRect(context, x, y, card.width, card.height, 9.0F, fill);
-            RenderUtils.roundedBorder(context, x, y, card.width, card.height, 9.0F, 1.0F,
-                    on ? ColorUtils.rgba(accent, hover ? 120 : 78) : ColorUtils.rgba(0xFFFFFF, hover ? 26 : 11));
-
-            if (on) {
-                RenderUtils.roundedRect(context, x + 1.0F, y + 12.0F, 2.0F, card.height - 24.0F, 1.0F,
-                        ColorUtils.rgba(accent, 230));
+        if (isCosmeticsPreview()) {
+            renderCosmetics(context, textRenderer, offset);
+        } else {
+            if (this.cards.isEmpty()) {
+                String empty = this.query.isEmpty() ? "No modules in this category" : "No modules match \"" + this.query + "\"";
+                RenderUtils.textCentered(context, textRenderer,
+                        RenderUtils.fit(textRenderer, empty, this.contentWidth - 20.0F),
+                        this.contentX + this.contentWidth / 2.0F + offset,
+                        this.gridTop + viewportHeight / 2.0F - 4.0F,
+                        ColorUtils.rgba(0x7C8797, 220), false);
             }
 
-            float iconX = x + 9.0F;
-            float iconY = y + 9.0F;
-            RenderUtils.roundedRect(context, iconX, iconY, 24.0F, 24.0F, 7.0F,
-                    ColorUtils.rgba(accent, on ? 58 : 22));
-            RenderUtils.roundedBorder(context, iconX, iconY, 24.0F, 24.0F, 7.0F, 1.0F,
-                    ColorUtils.rgba(accent, on ? 95 : 32));
-            RenderUtils.textCentered(context, textRenderer, card.module.getCategory().getIcon(),
-                    iconX + 12.0F, iconY + 8.0F, accent, false);
+            for (Card card : this.cards) {
+                CardGeometry geometry = cardGeometry(card, offset);
+                float x = geometry.x();
+                float y = geometry.y();
+                if (y + card.height < this.gridTop || y > this.gridBottom) {
+                    continue;
+                }
+                boolean hover = inViewport && isInside(mouseX, mouseY, x, y, card.width, card.height);
+                boolean on = card.module.isEnabled();
+                float switchAmount = switchAmount(card.module);
+                int accent = Theme.primary();
 
-            float textX = geometry.textX();
-            // On a very narrow panel the gear/switch would overlap the icon and text. The
-            // card keeps its full click behaviour (left toggles, right opens settings) and
-            // simply drops the decorative controls instead of drawing collisions.
-            boolean compact = geometry.compact();
-            float switchX = geometry.switchX();
-            float gearX = geometry.gearX();
-            float gearY = geometry.gearY();
-            float textRight = geometry.textRight();
-            String keybind = card.module.getKeybind() == KeyNames.NONE
-                    ? null : "[" + card.module.getKeybindName() + "]";
-
-            RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getName(), textRight - textX),
-                    textX, y + 8.0F, 0xFFF7FDFF, false);
-            RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, card.module.getDescription(), textRight - textX),
-                    textX, y + 21.0F, ColorUtils.rgba(0x8B95A6, 215), false);
-
-            if (keybind != null) {
-                RenderUtils.text(context, textRenderer,
-                        RenderUtils.fit(textRenderer, keybind, textRight - textX),
-                        textX, y + 32.0F, ColorUtils.rgba(ColorUtils.CYAN, 200), false);
-            }
-
-            if (!compact) {
-                // Dedicated settings affordance: three tiny sliders. Right-click anywhere on
-                // the card also opens settings, and left-click toggles the module.
-                boolean gearHover = inViewport && isInside(mouseX, mouseY, gearX, gearY,
-                        SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
-                RenderUtils.roundedRect(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
-                        ColorUtils.rgba(0xFFFFFF, gearHover ? 20 : 8));
-                RenderUtils.roundedBorder(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
-                        1.0F, ColorUtils.rgba(0xFFFFFF, gearHover ? 48 : 18));
-                for (int line = 0; line < 3; line++) {
-                    float lineY = gearY + 4.0F + line * 3.0F;
-                    RenderUtils.roundedRect(context, gearX + 3.0F, lineY, 8.0F, 1.0F, 0.5F,
-                            ColorUtils.rgba(0xFFFFFF, 80));
-                    float knobX = gearX + 4.0F + (line == 0 ? 1.0F : line == 1 ? 4.5F : 2.0F);
-                    RenderUtils.roundedRect(context, knobX, lineY - 1.0F, 2.0F, 3.0F, 1.0F,
-                            ColorUtils.rgba(ColorUtils.CYAN, 210));
+                if (on && Theme.gradient()) {
+                    RenderUtils.roundedHorizontalGradient(context, x, y, card.width, card.height, 9.0F,
+                            Theme.left(hover ? 26 : 18), Theme.right(hover ? 26 : 18));
+                } else {
+                    int fill = on
+                            ? Theme.withAlpha(accent, 20)
+                            : ColorUtils.rgba(0xFFFFFF, hover ? 16 : 8);
+                    RenderUtils.roundedRect(context, x, y, card.width, card.height, 9.0F, fill);
+                }
+                if (on && Theme.gradient()) {
+                    RenderUtils.roundedBorderGradient(context, x, y, card.width, card.height, 9.0F, 1.0F,
+                            Theme.left(hover ? 120 : 78), Theme.right(hover ? 120 : 78));
+                } else {
+                    RenderUtils.roundedBorder(context, x, y, card.width, card.height, 9.0F, 1.0F,
+                            on ? Theme.withAlpha(accent, hover ? 120 : 78)
+                                    : ColorUtils.rgba(0xFFFFFF, hover ? 26 : 11));
                 }
 
-                drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, switchAmount);
+                if (on) {
+                    RenderUtils.roundedRect(context, x + 1.0F, y + 12.0F, 2.0F, card.height - 24.0F, 1.0F,
+                            Theme.primary(230));
+                }
+
+                float iconX = x + 9.0F;
+                float iconY = y + 9.0F;
+                RenderUtils.roundedRect(context, iconX, iconY, 24.0F, 24.0F, 7.0F,
+                        Theme.withAlpha(accent, on ? 58 : 22));
+                RenderUtils.roundedBorder(context, iconX, iconY, 24.0F, 24.0F, 7.0F, 1.0F,
+                        Theme.withAlpha(accent, on ? 95 : 32));
+                RenderUtils.textCentered(context, textRenderer, card.module.getCategory().getIcon(),
+                        iconX + 12.0F, iconY + 8.0F, Theme.primary(), false);
+
+                float textX = geometry.textX();
+                // On a very narrow panel the gear/switch would overlap the icon and text. The
+                // card keeps its full click behaviour (left toggles, right opens settings) and
+                // simply drops the decorative controls instead of drawing collisions.
+                boolean compact = geometry.compact();
+                float switchX = geometry.switchX();
+                float gearX = geometry.gearX();
+                float gearY = geometry.gearY();
+                float textRight = geometry.textRight();
+                String keybind = card.module.getKeybind() == KeyNames.NONE
+                        ? null : "[" + card.module.getKeybindName() + "]";
+
+                RenderUtils.text(context, textRenderer,
+                        RenderUtils.fit(textRenderer, card.module.getName(), textRight - textX),
+                        textX, y + 8.0F, 0xFFF7FDFF, false);
+                RenderUtils.text(context, textRenderer,
+                        RenderUtils.fit(textRenderer, card.module.getDescription(), textRight - textX),
+                        textX, y + 21.0F, ColorUtils.rgba(0x8B95A6, 215), false);
+
+                if (keybind != null) {
+                    RenderUtils.text(context, textRenderer,
+                            RenderUtils.fit(textRenderer, keybind, textRight - textX),
+                            textX, y + 32.0F, Theme.primary(200), false);
+                }
+
+                if (!compact) {
+                    // Dedicated settings affordance: three tiny sliders. Right-click anywhere on
+                    // the card also opens settings, and left-click toggles the module.
+                    boolean gearHover = inViewport && isInside(mouseX, mouseY, gearX, gearY,
+                            SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
+                    RenderUtils.roundedRect(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
+                            ColorUtils.rgba(0xFFFFFF, gearHover ? 20 : 8));
+                    RenderUtils.roundedBorder(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
+                            1.0F, ColorUtils.rgba(0xFFFFFF, gearHover ? 48 : 18));
+                    for (int line = 0; line < 3; line++) {
+                        float lineY = gearY + 4.0F + line * 3.0F;
+                        RenderUtils.roundedRect(context, gearX + 3.0F, lineY, 8.0F, 1.0F, 0.5F,
+                                ColorUtils.rgba(0xFFFFFF, 80));
+                        float knobX = gearX + 4.0F + (line == 0 ? 1.0F : line == 1 ? 4.5F : 2.0F);
+                        RenderUtils.roundedRect(context, knobX, lineY - 1.0F, 2.0F, 3.0F, 1.0F,
+                                Theme.primary(210));
+                    }
+
+                    if (card.module.isToggleable()) {
+                        drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, switchAmount);
+                    }
+                }
             }
         }
 
         context.disableScissor();
         renderScrollbar(context);
+    }
+
+    /**
+     * The Cosmetics coming-soon board: a hero banner plus one tile per announced feature.
+     * Tiles are decorative (no module exists yet), so they deliberately have no click action.
+     */
+    private void renderCosmetics(DrawContext context, TextRenderer textRenderer, float offset) {
+        float x = this.contentX + offset;
+        float top = this.gridTop - this.gridScroll;
+        float width = this.gridWidth;
+
+        RenderUtils.roundedRect(context, x, top, width, COSMETICS_BANNER, 9.0F, Theme.primary(14));
+        RenderUtils.roundedBorderGradient(context, x, top, width, COSMETICS_BANNER, 9.0F, 1.0F,
+                Theme.left(58), Theme.right(58));
+        RenderUtils.text(context, textRenderer, "Coming Soon", x + 12.0F, top + 9.0F, 0xFFF7FDFF, false);
+        RenderUtils.text(context, textRenderer,
+                RenderUtils.fit(textRenderer, "Style beyond vanilla - capes, companions and more.", width - 24.0F),
+                x + 12.0F, top + 23.0F, ColorUtils.rgba(0x8B95A6, 220), false);
+
+        int columns = cosmeticsColumns(this.gridWidth);
+        float tileWidth = (this.gridWidth - (columns - 1) * COSMETICS_GAP) / columns;
+        float tilesTop = top + COSMETICS_BANNER + 10.0F;
+        for (int index = 0; index < COSMETICS_FEATURES.length; index++) {
+            int column = index % columns;
+            int line = index / columns;
+            float tileX = this.contentX + offset + column * (tileWidth + COSMETICS_GAP);
+            float tileY = tilesTop + line * (COSMETICS_TILE + COSMETICS_GAP);
+            String icon = COSMETICS_FEATURES[index][0];
+            String name = COSMETICS_FEATURES[index][1];
+
+            RenderUtils.roundedRect(context, tileX, tileY, tileWidth, COSMETICS_TILE, 7.0F,
+                    ColorUtils.rgba(0xFFFFFF, 7));
+            RenderUtils.roundedBorder(context, tileX, tileY, tileWidth, COSMETICS_TILE, 7.0F, 1.0F,
+                    Theme.primary(28));
+            RenderUtils.roundedRect(context, tileX + 8.0F, tileY + 10.0F, 26.0F, 26.0F, 7.0F,
+                    Theme.primary(22));
+            RenderUtils.roundedBorder(context, tileX + 8.0F, tileY + 10.0F, 26.0F, 26.0F, 7.0F, 1.0F,
+                    Theme.primary(48));
+            RenderUtils.textCentered(context, textRenderer, icon, tileX + 21.0F, tileY + 19.0F,
+                    Theme.primary(), false);
+
+            RenderUtils.text(context, textRenderer,
+                    RenderUtils.fit(textRenderer, name, tileWidth - 46.0F),
+                    tileX + 42.0F, tileY + 12.0F, 0xFFF1F8FF, false);
+            RenderUtils.text(context, textRenderer, "SOON", tileX + 42.0F, tileY + 26.0F,
+                    Theme.primary(175), false);
+        }
     }
 
     /** Whether the cursor is inside the scissored card area, excluding the scrollbar gutter. */
@@ -605,7 +748,7 @@ public final class ClickGuiScreen extends Screen {
         RenderUtils.roundedRect(context, trackX, this.gridTop, SCROLLBAR_WIDTH, trackHeight,
                 SCROLLBAR_WIDTH / 2.0F, ColorUtils.rgba(0xFFFFFF, 10));
         RenderUtils.roundedRect(context, trackX, thumbY, SCROLLBAR_WIDTH, thumbHeight,
-                SCROLLBAR_WIDTH / 2.0F, ColorUtils.rgba(ColorUtils.CYAN, 105));
+                SCROLLBAR_WIDTH / 2.0F, Theme.primary(105));
         RenderUtils.roundedRect(context, trackX + 0.5F, thumbY + 1.0F, SCROLLBAR_WIDTH - 1.0F,
                 Math.max(1.0F, thumbHeight - 2.0F), (SCROLLBAR_WIDTH - 1.0F) / 2.0F,
                 ColorUtils.rgba(0xFFFFFF, 55));
@@ -639,10 +782,13 @@ public final class ClickGuiScreen extends Screen {
         float eased = amount * amount * (3.0F - 2.0F * amount);
         if (eased > 0.01F) {
             RenderUtils.glow(context, x, y, width, height, height / 2.0F,
-                    ColorUtils.rgba(ColorUtils.CYAN, Math.round(90.0F * eased)), 2, 2.5F);
+                    Theme.primary(Math.round(90.0F * eased)), 2, 2.5F);
         }
-        RenderUtils.roundedRect(context, x, y, width, height, height / 2.0F,
-                ColorUtils.lerp(ColorUtils.rgba(0xFFFFFF, 26), ColorUtils.rgba(ColorUtils.CYAN, 165), eased));
+        int offTrack = ColorUtils.rgba(0xFFFFFF, 26);
+        int onLeft = Theme.left(165);
+        int onRight = Theme.right(165);
+        RenderUtils.roundedHorizontalGradient(context, x, y, width, height, height / 2.0F,
+                ColorUtils.lerp(offTrack, onLeft, eased), ColorUtils.lerp(offTrack, onRight, eased));
         int borderAlpha = Math.round(24.0F * (1.0F - eased));
         if (borderAlpha > 0) {
             RenderUtils.roundedBorder(context, x, y, width, height, height / 2.0F, 1.0F,
@@ -666,7 +812,7 @@ public final class ClickGuiScreen extends Screen {
         RenderUtils.roundedRect(context, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT, 5.0F,
                 ColorUtils.rgba(0xFFFFFF, backHover ? 22 : 10));
         RenderUtils.roundedBorder(context, this.backX, this.backY, BACK_WIDTH, BACK_HEIGHT, 5.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, backHover ? 110 : 40));
+                Theme.primary(backHover ? 110 : 40));
         RenderUtils.text(context, textRenderer, "< Back", this.backX + 7.0F, this.backY + 5.0F,
                 ColorUtils.rgba(0xC3D2E0, 235), false);
 
@@ -679,7 +825,7 @@ public final class ClickGuiScreen extends Screen {
                 titleX, this.contentY + 5.0F, 0xFFF7FDFF, false);
         RenderUtils.text(context, textRenderer, category,
                 this.contentX + this.contentWidth - categoryWidth, this.contentY + 6.0F,
-                ColorUtils.rgba(this.selected.getCategory().getAccentColor(), 220), false);
+                Theme.primary(220), false);
 
         RenderUtils.hairline(context, this.contentX, this.contentY + 24.0F, this.contentWidth,
                 ColorUtils.rgba(0xFFFFFF, 16));
@@ -704,7 +850,7 @@ public final class ClickGuiScreen extends Screen {
             RenderUtils.roundedRect(context, this.contentX + this.contentWidth - 2.0F, listTop, 2.0F, trackHeight,
                     1.0F, ColorUtils.rgba(0xFFFFFF, 12));
             RenderUtils.roundedRect(context, this.contentX + this.contentWidth - 2.0F, thumbY, 2.0F, thumbHeight,
-                    1.0F, ColorUtils.rgba(ColorUtils.CYAN, 110));
+                    1.0F, Theme.primary(110));
         }
     }
 
@@ -719,6 +865,7 @@ public final class ClickGuiScreen extends Screen {
         }
 
         switch (row.kind) {
+            case PRESETS -> renderPresets(context, textRenderer, row, x, y, mouseX, mouseY);
             case KEYBIND -> {
                 RenderUtils.text(context, textRenderer, "Keybind", x + 8.0F, y + 8.0F,
                         ColorUtils.rgba(0xC3D2E0, 235), false);
@@ -727,11 +874,11 @@ public final class ClickGuiScreen extends Screen {
                 float chip = textRenderer.getWidth(value) + 12.0F;
                 float chipX = x + width - chip - 8.0F;
                 RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 16.0F, 4.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, listening ? 55 : 24));
+                        Theme.primary(listening ? 55 : 24));
                 RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 16.0F, 4.0F, 1.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, listening ? 140 : 45));
+                        Theme.primary(listening ? 140 : 45));
                 RenderUtils.text(context, textRenderer, value, chipX + 6.0F, y + 8.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 245), false);
+                        Theme.primary(245), false);
             }
             case BOOLEAN -> {
                 BooleanSetting setting = (BooleanSetting) row.setting;
@@ -749,12 +896,12 @@ public final class ClickGuiScreen extends Screen {
                 float chip = Math.min(width - 124.0F, textRenderer.getWidth(value) + 12.0F);
                 float chipX = x + width - chip - 8.0F;
                 RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 15.0F, 4.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, editing ? 50 : 24));
+                        Theme.primary(editing ? 50 : 24));
                 RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 15.0F, 4.0F, 1.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, editing ? 140 : 40));
+                        Theme.primary(editing ? 140 : 40));
                 RenderUtils.text(context, textRenderer,
                         RenderUtils.fit(textRenderer, value, chip - 10.0F), chipX + 5.0F, y + 8.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 240), false);
+                        Theme.primary(240), false);
             }
             case MODE -> {
                 ModeSetting setting = (ModeSetting) row.setting;
@@ -764,11 +911,11 @@ public final class ClickGuiScreen extends Screen {
                 float chip = textRenderer.getWidth(value) + 12.0F;
                 float chipX = x + width - chip - 8.0F;
                 RenderUtils.roundedRect(context, chipX, y + 4.0F, chip, 15.0F, 4.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 24));
+                        Theme.primary(24));
                 RenderUtils.roundedBorder(context, chipX, y + 4.0F, chip, 15.0F, 4.0F, 1.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 48));
+                        Theme.primary(48));
                 RenderUtils.text(context, textRenderer, value, chipX + 6.0F, y + 8.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 240), false);
+                        Theme.primary(240), false);
             }
             case SLIDER -> {
                 SliderSetting setting = (SliderSetting) row.setting;
@@ -776,7 +923,7 @@ public final class ClickGuiScreen extends Screen {
                         ColorUtils.rgba(0xC3D2E0, 235), false);
                 RenderUtils.text(context, textRenderer, setting.getDisplayValue(),
                         x + width - 8.0F - textRenderer.getWidth(setting.getDisplayValue()), y + 3.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 245), false);
+                        Theme.primary(245), false);
                 drawSlider(context, x + 8.0F, y + 17.0F, width - 16.0F, setting.getRatio());
             }
             case COLOR -> {
@@ -823,19 +970,86 @@ public final class ClickGuiScreen extends Screen {
         float filled = width * clamped;
         if (filled > 1.0F) {
             // A very short fill has no room for a visible gradient, and the SDF quad's 1.5px
-            // AA padding would shift its endpoints noticeably. Use the solid leading colour
-            // for that sliver and the full cyan-to-violet ramp once there is room for it.
-            if (filled < 12.0F) {
+            // AA padding would shift its endpoints noticeably. Use the solid leading accent
+            // for that sliver and the full accent ramp once there is room for it.
+            if (filled < 12.0F || !Theme.gradient()) {
                 RenderUtils.roundedRect(context, x, y, Math.max(4.0F, filled), 4.0F, 2.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 245));
+                        Theme.primary(245));
             } else {
                 RenderUtils.roundedHorizontalGradient(context, x, y, filled, 4.0F, 2.0F,
-                        ColorUtils.rgba(ColorUtils.CYAN, 245), ColorUtils.rgba(ColorUtils.VIOLET, 245));
+                        Theme.left(245), Theme.right(245));
             }
         }
         float knobX = x + filled;
         RenderUtils.circle(context, knobX, y + 2.0F, 3.5F, 0xFFF7FDFF);
-        RenderUtils.circle(context, knobX, y + 2.0F, 2.0F, 0xFF00D8E8);
+        RenderUtils.circle(context, knobX, y + 2.0F, 2.0F, Theme.primary());
+    }
+
+    /**
+     * The Theme module's preset picker: six swatches with their palette preview and the live
+     * gradient ramp underneath. Selecting a chip writes the preset and its colours at once.
+     */
+    private void renderPresets(DrawContext context, TextRenderer textRenderer, Row row,
+                               float x, float y, int mouseX, int mouseY) {
+        if (!(this.selected instanceof ThemeModule theme)) {
+            return;
+        }
+        RenderUtils.text(context, textRenderer, "Presets", x + 8.0F, y + 1.0F,
+                ColorUtils.rgba(0xC3D2E0, 235), false);
+        if (theme.presetSetting().getIndex() == ThemeModule.CUSTOM_INDEX) {
+            String custom = "Custom";
+            RenderUtils.text(context, textRenderer, custom,
+                    x + row.width - 8.0F - textRenderer.getWidth(custom), y + 1.0F,
+                    Theme.primary(190), false);
+        }
+
+        int columns = presetColumns(row.width);
+        float chipWidth = (row.width - 16.0F - (columns - 1) * 4.0F) / columns;
+        float chipHeight = 22.0F;
+        ThemeModule.Preset[] presets = ThemeModule.Preset.values();
+        for (int index = 0; index < presets.length; index++) {
+            int column = index % columns;
+            int line = index / columns;
+            float chipX = x + 8.0F + column * (chipWidth + 4.0F);
+            float chipY = y + 12.0F + line * (chipHeight + 4.0F);
+            boolean active = index == theme.presetSetting().getIndex();
+            boolean hover = isInside(mouseX, mouseY, chipX, chipY, chipWidth, chipHeight);
+
+            RenderUtils.roundedRect(context, chipX, chipY, chipWidth, chipHeight, 5.0F,
+                    active ? ColorUtils.rgba(presets[index].getPrimary(), 28)
+                            : ColorUtils.rgba(0xFFFFFF, hover ? 12 : 7));
+            RenderUtils.roundedBorder(context, chipX, chipY, chipWidth, chipHeight, 5.0F, 1.0F,
+                    active ? Theme.primary(150)
+                            : ColorUtils.rgba(0xFFFFFF, hover ? 28 : 14));
+            RenderUtils.roundedHorizontalGradient(context, chipX + 6.0F, chipY + 6.0F, 10.0F, 10.0F,
+                    3.0F, presets[index].getPrimary(), presets[index].getSecondary());
+            RenderUtils.text(context, textRenderer,
+                    RenderUtils.fit(textRenderer, presets[index].getDisplayName(), chipWidth - 25.0F),
+                    chipX + 21.0F, chipY + 6.5F,
+                    active ? 0xFFF7FDFF : ColorUtils.rgba(0x9AA5B5, 235), false);
+        }
+
+        RenderUtils.roundedHorizontalGradient(context, x + 8.0F, y + row.height - 6.0F,
+                row.width - 16.0F, 2.0F, 1.0F, Theme.left(150), Theme.right(150));
+    }
+
+    /** Hit-tests one of the six preset chips inside the currently rendered preset row. */
+    private int presetIndexAt(Row row, double mouseX, double mouseY) {
+        float x = row.x + this.layerOffset;
+        float y = row.y - this.scrollOffset;
+        int columns = presetColumns(row.width);
+        float chipWidth = (row.width - 16.0F - (columns - 1) * 4.0F) / columns;
+        float chipHeight = 22.0F;
+        for (int index = 0; index < ThemeModule.Preset.values().length; index++) {
+            int column = index % columns;
+            int line = index / columns;
+            float chipX = x + 8.0F + column * (chipWidth + 4.0F);
+            float chipY = y + 12.0F + line * (chipHeight + 4.0F);
+            if (isInside(mouseX, mouseY, chipX, chipY, chipWidth, chipHeight)) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     private void renderFooter(DrawContext context, TextRenderer textRenderer) {
@@ -894,7 +1108,7 @@ public final class ClickGuiScreen extends Screen {
                 if (!isInside(mouseX, mouseY, row.x + this.layerOffset, rowY, row.width, row.height)) {
                     continue;
                 }
-                handleRowClick(row, mouseX, button, this.layerOffset);
+                handleRowClick(row, mouseX, mouseY, button, this.layerOffset);
                 return true;
             }
             return true;
@@ -933,11 +1147,13 @@ public final class ClickGuiScreen extends Screen {
                     return true;
                 }
                 if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                    if (onGear) {
+                    if (onGear || !card.module.isToggleable()) {
+                        // Configuration-only modules (Theme) have no meaningful off state, so
+                        // a primary click opens their editors instead of doing nothing.
                         openSettings(card.module);
                     } else {
                         // Primary click is a toggle everywhere on the card, including the
-                        // switch. Settings never open from a left click.
+                        // switch. Settings never open from a left click on a normal module.
                         card.module.toggle();
                     }
                     return true;
@@ -968,9 +1184,15 @@ public final class ClickGuiScreen extends Screen {
         this.layer.setTarget(1.0F);
     }
 
-    private void handleRowClick(Row row, double mouseX, int button, float offset) {
+    private void handleRowClick(Row row, double mouseX, double mouseY, int button, float offset) {
         float baseX = row.x + offset;
         switch (row.kind) {
+            case PRESETS -> {
+                int index = presetIndexAt(row, mouseX, mouseY);
+                if (index >= 0 && this.selected instanceof ThemeModule theme) {
+                    theme.selectPreset(index);
+                }
+            }
             case KEYBIND -> {
                 if (!this.selected.isListeningForBind()
                         && ZNovaClient.getModuleManager() != null) {
@@ -1215,7 +1437,7 @@ public final class ClickGuiScreen extends Screen {
                                 float switchX, float gearX, float gearY, boolean compact) {
     }
 
-    private enum RowKind { KEYBIND, TEXT, BOOLEAN, MODE, SLIDER, COLOR }
+    private enum RowKind { PRESETS, KEYBIND, TEXT, BOOLEAN, MODE, SLIDER, COLOR }
 
     private record Row(RowKind kind, Setting setting, float x, float y, float width, float height) {
     }

@@ -9,6 +9,7 @@ import dev.znova.module.modules.BiomeBlendModule;
 import dev.znova.module.modules.CrosshairModule;
 import dev.znova.module.modules.GlintSpeedModule;
 import dev.znova.module.modules.SimulationDistanceModule;
+import dev.znova.module.modules.ThemeModule;
 import dev.znova.module.modules.ViewDistanceModule;
 import dev.znova.module.modules.EntityDistanceModule;
 import dev.znova.module.modules.FullbrightModule;
@@ -37,7 +38,7 @@ public final class ModuleManager {
             this.byCategory.put(category, new ArrayList<>());
         }
 
-        // Information
+        // Overlay
         register(new WatermarkModule());
         register(new ArrayListModule());
         register(new InfoHudModules.Fps());
@@ -71,6 +72,9 @@ public final class ModuleManager {
         register(new ViewDistanceModule());
         register(new SimulationDistanceModule());
         register(new BiomeBlendModule());
+
+        // Client
+        register(new ThemeModule());
     }
 
     private void register(Module module) {
@@ -134,6 +138,13 @@ public final class ModuleManager {
     }
 
     public void onRenderHud(DrawContext context) {
+        // Menus own the screen: the HUD is hidden behind every open screen so its panels and
+        // modals are never crowded by FPS counters, keystrokes or the watermark. HudEditorScreen
+        // is no exception here because it paints every element itself at its real position.
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client != null && client.currentScreen != null) {
+            return;
+        }
         // Lazy default placement: guarantees every HUD element has a position before it is
         // drawn, even if the client was not ready when the config was loaded.
         dev.znova.hud.HudLayout.ensureDefaults(this.modules);

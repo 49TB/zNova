@@ -82,7 +82,7 @@ public final class Logo {
                     ColorUtils.rgba(0x05060A, Math.round(110.0F * alpha)));
 
             // Eight low-alpha copies form a soft cyan halo that follows the silhouette.
-            int halo = ColorUtils.rgba(ColorUtils.CYAN, Math.round(30.0F * alpha));
+            int halo = Theme.primary(Math.round(30.0F * alpha));
             int steps = 8;
             for (int i = 0; i < steps; i++) {
                 double angle = i * (Math.PI * 2.0D / steps);

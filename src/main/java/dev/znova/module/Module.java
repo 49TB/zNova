@@ -139,4 +139,27 @@ public abstract class Module {
     /** Called when the client disconnects from a world, so nothing leaks between sessions. */
     public void onDisconnect() {
     }
+
+    /**
+     * Called once after {@code ConfigManager} has applied the saved file, so a module can
+     * reconcile settings that depend on each other without running during construction.
+     */
+    public void onConfigLoaded() {
+    }
+
+    /**
+     * Whether the module appears in the HUD ArrayList. Client configuration modules such as
+     * Theme are not gameplay features, so listing them there would just add noise.
+     */
+    public boolean isHudListed() {
+        return true;
+    }
+
+    /**
+     * Whether a card click may switch the module on or off. Always-on configuration modules
+     * return false so the ClickGUI opens their settings instead of a no-op toggle.
+     */
+    public boolean isToggleable() {
+        return true;
+    }
 }

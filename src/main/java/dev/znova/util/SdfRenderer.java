@@ -82,6 +82,12 @@ public final class SdfRenderer {
         submit(context, x, y, width, height, radius, Math.max(1.0F, thickness), color, color);
     }
 
+    /** Draws a rounded outline whose ring fades from {@code leftColor} to {@code rightColor}. */
+    public static void borderGradient(DrawContext context, float x, float y, float width, float height,
+                                      float radius, float thickness, int leftColor, int rightColor) {
+        submit(context, x, y, width, height, radius, Math.max(1.0F, thickness), leftColor, rightColor);
+    }
+
     private static void submit(DrawContext context, float x, float y, float width, float height,
                                float radius, float thickness, int leftColor, int rightColor) {
         if (width <= 0.0F || height <= 0.0F || !(context instanceof DrawContextAccessor accessor)) {

@@ -77,6 +77,12 @@ public final class ConfigManager {
 
             applyHud(root);
 
+            // Modules whose settings depend on each other reconcile once, after every value
+            // is in place. The loading flag is still set, so observers stay quiet.
+            for (Module module : manager.getModules()) {
+                module.onConfigLoaded();
+            }
+
             // v2.2 replaces the 17px text watermark with a much taller logo. Configs from
             // before that keep the old anchor, so a still-untouched watermark is moved to a
             // free corner once the renderer can measure the new element (see HudLayout).
@@ -143,6 +149,11 @@ public final class ConfigManager {
         } catch (Exception exception) {
             ZNovaClient.LOGGER.warn("Could not save the zNova config to {}", path, exception);
         }
+    }
+
+    /** Whether a config file is currently being applied; observers must stay quiet then. */
+    public static boolean isLoading() {
+        return loading;
     }
 
     /** Marks the config dirty; it is flushed once on the next client tick. */

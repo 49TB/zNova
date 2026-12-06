@@ -7,6 +7,7 @@ import dev.znova.hud.HudModule;
 import dev.znova.module.Module;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.RenderUtils;
+import dev.znova.util.Theme;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
@@ -83,9 +84,11 @@ public final class HudEditorScreen extends Screen {
             int x = Math.round(position[0]);
             int y = Math.round(position[1]);
 
+            int selectionColor = element.isEnabled()
+                    ? Theme.withAlpha(Theme.primary(), element == this.dragging ? 220 : 45)
+                    : ColorUtils.rgba(0x8B95A6, element == this.dragging ? 220 : 45);
             RenderUtils.roundedBorder(context, x - 1.0F, y - 1.0F, element.getWidth() + 2.0F, element.getHeight() + 2.0F,
-                    4.0F, 1.0F, ColorUtils.rgba(element.isEnabled() ? ColorUtils.CYAN : 0x8B95A6,
-                            element == this.dragging ? 220 : 45));
+                    4.0F, 1.0F, selectionColor);
             if (element.isEnabled()) {
                 element.renderAt(context, x, y);
             } else {
@@ -106,10 +109,10 @@ public final class HudEditorScreen extends Screen {
                 10.0F, 42.0F, ColorUtils.rgba(0x6C7787, 200), false);
 
         if (this.guideX != null) {
-            context.fill(Math.round(this.guideX), 0, Math.round(this.guideX) + 1, this.height, ColorUtils.rgba(ColorUtils.CYAN, 130));
+            context.fill(Math.round(this.guideX), 0, Math.round(this.guideX) + 1, this.height, Theme.primary(130));
         }
         if (this.guideY != null) {
-            context.fill(0, Math.round(this.guideY), this.width, Math.round(this.guideY) + 1, ColorUtils.rgba(ColorUtils.CYAN, 130));
+            context.fill(0, Math.round(this.guideY), this.width, Math.round(this.guideY) + 1, Theme.primary(130));
         }
 
         drawButton(context, textRenderer, this.resetX, this.resetY, 48.0F, "Reset", mouseX, mouseY);
@@ -126,7 +129,7 @@ public final class HudEditorScreen extends Screen {
         float width = Math.min(this.width - 12.0F, 380.0F);
         RenderUtils.roundedRect(context, 6.0F, y - 6.0F, width, 22.0F, 4.0F, ColorUtils.rgba(0x0A0A0F, 215));
         RenderUtils.roundedBorder(context, 6.0F, y - 6.0F, width, 22.0F, 4.0F, 1.0F,
-                ColorUtils.rgba(ColorUtils.CYAN, 45));
+                Theme.primary(45));
 
         RenderUtils.text(context, textRenderer, RenderUtils.fit(textRenderer, this.selected.getName(), 92.0F),
                 10.0F, y, 0xFFF2FBFF, false);
@@ -148,7 +151,7 @@ public final class HudEditorScreen extends Screen {
                                  String label, int mouseX, int mouseY) {
         boolean hover = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 13;
         RenderUtils.roundedRect(context, x, y, width, 13.0F, 3.0F,
-                ColorUtils.rgba(hover ? ColorUtils.CYAN : 0xFFFFFF, hover ? 55 : 16));
+                hover ? Theme.primary(55) : ColorUtils.rgba(0xFFFFFF, 16));
         RenderUtils.text(context, textRenderer, label, x + 4.0F, y + 3.0F,
                 hover ? 0xFF0A0A0F : 0xFFC3D2E0, false);
     }
@@ -157,7 +160,7 @@ public final class HudEditorScreen extends Screen {
                             String label, int mouseX, int mouseY) {
         boolean hover = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 15;
         RenderUtils.roundedRect(context, x, y, width, 15.0F, 4.0F,
-                ColorUtils.rgba(hover ? ColorUtils.CYAN : 0xFFFFFF, hover ? 60 : 12));
+                hover ? Theme.primary(60) : ColorUtils.rgba(0xFFFFFF, 12));
         RenderUtils.text(context, textRenderer, label,
                 x + (width - textRenderer.getWidth(label)) / 2.0F, y + 4.0F,
                 hover ? 0xFF0A0A0F : 0xFFC3D2E0, false);
