@@ -6,6 +6,7 @@ import dev.znova.module.Module;
 import dev.znova.module.setting.BooleanSetting;
 import dev.znova.module.setting.ColorSetting;
 import dev.znova.module.setting.ModeSetting;
+import dev.znova.module.setting.Setting;
 import dev.znova.util.Theme;
 
 /**
@@ -20,10 +21,16 @@ import dev.znova.util.Theme;
  * <ul>
  *     <li>Picking a preset applies its two colours through the {@link ModeSetting} observer.</li>
  *     <li>Editing either colour by hand flips the selector to {@code Custom} through the
- *     {@link ColorSetting} observer, without a synchronous disk write.</li>
+ *     {@link ColorSetting} observer, and copies the picked channels into the custom palette.
+ *     </li>
  *     <li>Loading a config keeps the observers quiet and reconciles once in
  *     {@link #onConfigLoaded()}.</li>
  * </ul>
+ * The player's own palette lives in a second pair of {@link ColorSetting}s
+ * ({@code "Custom Primary"} / {@code "Custom Secondary"}). They are ordinary settings, so they
+ * are written to and read from {@code znova.json} under their own keys, but the ClickGUI hides
+ * them: selecting {@code Crimson Red} overwrites only the live {@code Primary}/{@code Secondary},
+ * so choosing {@code Custom} again restores exactly the channels the player last picked.
  * {@link Theme} is therefore a pure read of the current values and never mutates settings
  * during a frame.
  */
@@ -60,7 +67,9 @@ public final class ThemeModule extends Module {
         }
     }
 
-    /** Index of the synthetic {@code Custom} mode, right after the six presets. */
+    /** Every chip the preset picker draws: the built-in palettes plus {@code Custom}. */
+    public static final int PRESET_COUNT = Preset.values().length + 1;
+    /** Index of the synthetic {@code Custom} mode, right after the built-in presets. */
     public static final int CUSTOM_INDEX = Preset.values().length;
 
     private static ThemeModule instance;
@@ -68,6 +77,11 @@ public final class ThemeModule extends Module {
     private final ModeSetting preset = addSetting(new ModeSetting("Preset", 0, modeNames()));
     private final ColorSetting primary = addSetting(new ColorSetting("Primary", Theme.DEFAULT_PRIMARY));
     private final ColorSetting secondary = addSetting(new ColorSetting("Secondary", Theme.DEFAULT_SECONDARY));
+    /** The player's own palette, kept apart from the preset-driven live colours. */
+    private final ColorSetting customPrimary =
+            addSetting(new ColorSetting("Custom Primary", Theme.DEFAULT_PRIMARY));
+    private final ColorSetting customSecondary =
+            addSetting(new ColorSetting("Custom Secondary", Theme.DEFAULT_SECONDARY));
     private final BooleanSetting gradient = addSetting(new BooleanSetting("Gradient", true));
 
     /** Guards the preset -> colour writes so they do not look like a manual colour edit. */
@@ -75,7 +89,7 @@ public final class ThemeModule extends Module {
 
     public ThemeModule() {
         super("Theme", Category.CLIENT,
-                "Always-on accent colours: presets, RGBA and gradients.", true);
+                "Always-on accent colours: presets, custom RGBA, gradients and a 2D picker.", true);
         this.preset.setChangeListener(this::applySelectedPreset);
         this.primary.setChangeListener(this::markCustom);
         this.secondary.setChangeListener(this::markCustom);
@@ -109,13 +123,19 @@ public final class ThemeModule extends Module {
 
     @Override
     public void onConfigLoaded() {
-        // No saved Preset (or an unknown name) means the saved channels are authoritative.
+        // No saved Preset (or an unknown name) means the saved channels are authoritative and
+        // simply become the custom palette.
         if (!this.preset.wasLoaded()) {
+            syncCustomFromLive();
             return;
         }
         int index = this.preset.getIndex();
-        if (index >= 0 && index < Preset.values().length) {
+        if (index == CUSTOM_INDEX) {
+            applyCustom();
+        } else if (index >= 0 && index < Preset.values().length) {
             applyPreset(Preset.values()[index]);
+        } else {
+            syncCustomFromLive();
         }
     }
 
@@ -135,6 +155,24 @@ public final class ThemeModule extends Module {
         return this.secondary.getColor();
     }
 
+    /** The saved custom primary, shown on the {@code Custom} chip even while a preset is active. */
+    public int customPrimaryColor() {
+        return this.customPrimary.getColor();
+    }
+
+    /** The saved custom secondary, shown on the {@code Custom} chip. */
+    public int customSecondaryColor() {
+        return this.customSecondary.getColor();
+    }
+
+    /**
+     * Whether a setting is internal palette storage rather than a row the ClickGUI should draw.
+     * The custom channels are edited through the normal Primary/Secondary pickers.
+     */
+    public boolean isCustomStorage(Setting setting) {
+        return setting == this.customPrimary || setting == this.customSecondary;
+    }
+
     /**
      * Applies the palette selected in the preset setting. Called for live mode changes and
      * once after a config load; never for a plain colour edit.
@@ -144,7 +182,9 @@ public final class ThemeModule extends Module {
             return;
         }
         int index = this.preset.getIndex();
-        if (index >= 0 && index < Preset.values().length) {
+        if (index == CUSTOM_INDEX) {
+            applyCustom();
+        } else if (index >= 0 && index < Preset.values().length) {
             applyPreset(Preset.values()[index]);
         }
     }
@@ -159,25 +199,49 @@ public final class ThemeModule extends Module {
         }
     }
 
+    /** Restores the player's saved palette into the live colours. */
+    private void applyCustom() {
+        this.applyingPreset = true;
+        try {
+            this.primary.setColor(this.customPrimary.getColor());
+            this.secondary.setColor(this.customSecondary.getColor());
+        } finally {
+            this.applyingPreset = false;
+        }
+    }
+
+    /** Copies the live channels into the custom palette so they survive a preset switch. */
+    private void syncCustomFromLive() {
+        boolean wasApplying = this.applyingPreset;
+        this.applyingPreset = true;
+        try {
+            this.customPrimary.setColor(this.primary.getColor());
+            this.customSecondary.setColor(this.secondary.getColor());
+        } finally {
+            this.applyingPreset = wasApplying;
+        }
+    }
+
     /** A hand-edited channel makes the saved theme a custom palette. */
     private void markCustom() {
         if (this.applyingPreset || ConfigManager.isLoading()) {
             return;
         }
+        syncCustomFromLive();
         if (this.preset.getIndex() != CUSTOM_INDEX) {
-            // Silent: dragging a slider must not write the whole config from a render frame.
+            // Silent: dragging the picker must not write the whole config from a render frame.
             // The colour setting already queued a coalesced save for the next tick.
             this.preset.setIndexSilently(CUSTOM_INDEX);
             ConfigManager.requestSave();
         }
     }
 
-    /** Applies one of the six built-in palettes; used by the ClickGUI swatch chips. */
+    /** Applies a built-in palette or restores the custom one; used by the ClickGUI chips. */
     public void selectPreset(int index) {
-        if (index < 0 || index >= Preset.values().length) {
+        if (index < 0 || index >= PRESET_COUNT) {
             return;
         }
-        // setIndex fires the observer, which applies the two colours.
+        // setIndex fires the observer, which applies the preset or restores the custom palette.
         this.preset.setIndex(index);
     }
 

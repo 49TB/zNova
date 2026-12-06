@@ -22,8 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Replaces the Mojang splash look with the zNova startup screen.
  * <p>
  * The vanilla overlay still runs its own resource-reload handling, completion timing and
- * fade-out; we paint an opaque branded screen on top of it each frame. The backdrop is a
- * deep, subtle gradient, the logo sits centred above a rounded progress bar, and the bar's
+ * fade-out; we paint an opaque branded screen on top of it each frame. The backdrop is a clean
+ * deep gradient with no grid, the logo sits centred above a rounded progress bar, and the bar's
  * value is eased towards the real loader progress so it glides instead of stepping.
  */
 @Mixin(SplashOverlay.class)
@@ -61,7 +61,8 @@ public abstract class SplashOverlayMixin {
         long time = Util.getMeasuringTimeMs();
         float pulse = 0.55F + 0.45F * (float) Math.sin(time / 380.0D);
 
-        Brand.backdrop(context, fade);
+        // Gridless: the startup screen is a clean gradient behind the logo and progress bar.
+        Brand.backdrop(context, fade, false);
 
         float centerX = screenWidth / 2.0F;
         // Bottom-up budget: bar, percentage text and footer. Normal windows keep the

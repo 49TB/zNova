@@ -6,14 +6,14 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.math.MathHelper;
 
 /**
- * Shared zNova menu chrome: the deep, gridded backdrop and the small caption voice used by
+ * Shared zNova menu chrome: the deep gradient backdrop and the small caption voice used by
  * the home screen and the startup screen.
  * <p>
  * Keeping these in one place means the two branded screens cannot drift apart, and a colour
  * or spacing change in the client's identity only has to be made once.
  */
 public final class Brand {
-    /** Bottom-corner branding, e.g. {@code zNova Client v2.2.1}. */
+    /** Bottom-corner branding, e.g. {@code zNova Client v2.2.2}. */
     public static final String FOOTER = "zNova Client v" + ZNovaClient.VERSION;
 
     /** The startup/home screen subtitle, exactly as the client is named. */
@@ -25,12 +25,26 @@ public final class Brand {
     }
 
     /**
-     * Paints the branded backdrop: a vertical dark gradient, a faint technical grid, a cyan
-     * bloom behind the header, a violet counterweight low on the right and a soft vignette.
+     * Paints the branded home-screen backdrop: a vertical dark gradient, a faint technical
+     * grid, a cyan bloom behind the header, a violet counterweight low on the right and a soft
+     * vignette.
      *
      * @param opacity 0..1, used by the splash screen's fade-out
      */
     public static void backdrop(DrawContext context, float opacity) {
+        backdrop(context, opacity, true);
+    }
+
+    /**
+     * Paints the branded backdrop, optionally without the technical grid.
+     * <p>
+     * The startup screen asks for the gridless variant: a clean gradient behind the centred logo
+     * reads calmer than a measured grid, and the splash has no content for a grid to align to.
+     *
+     * @param opacity 0..1, used by the splash screen's fade-out
+     * @param grid    whether to draw the faint technical grid
+     */
+    public static void backdrop(DrawContext context, float opacity, boolean grid) {
         float fade = MathHelper.clamp(opacity, 0.0F, 1.0F);
         if (fade <= 0.004F) {
             return;
@@ -43,12 +57,14 @@ public final class Brand {
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x121823, 255), fade),
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x07080C, 255), fade));
 
-        int grid = ColorUtils.scaleAlpha(ColorUtils.rgba(0xFFFFFF, 8), fade);
-        for (int x = 0; x < width; x += GRID_SPACING) {
-            context.fill(x, 0, x + 1, height, grid);
-        }
-        for (int y = 0; y < height; y += GRID_SPACING) {
-            context.fill(0, y, width, y + 1, grid);
+        if (grid) {
+            int line = ColorUtils.scaleAlpha(ColorUtils.rgba(0xFFFFFF, 8), fade);
+            for (int x = 0; x < width; x += GRID_SPACING) {
+                context.fill(x, 0, x + 1, height, line);
+            }
+            for (int y = 0; y < height; y += GRID_SPACING) {
+                context.fill(0, y, width, y + 1, line);
+            }
         }
 
         RenderUtils.glow(context, width / 2.0F - 220.0F, height * 0.05F, 440.0F, 150.0F, 74.0F,

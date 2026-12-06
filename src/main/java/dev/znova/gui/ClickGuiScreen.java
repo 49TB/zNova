@@ -39,9 +39,9 @@ import net.minecraft.client.gui.screen.Screen;
  * The primary layer shows a search bar, a category sidebar and one smoothly scrolling grid of
  * module cards with their toggle switches. Left-clicking a normal card toggles its module in
  * place (configuration-only cards such as Theme open their settings instead); right-clicking a
- * card (or clicking its gear) slides the content area to a secondary
- * settings layer with a back button, the universal keybind and every module setting,
- * including four-channel colour pickers. A HUD editor button in the header opens the
+ * card slides the content area to a secondary settings layer with a back button, the
+ * universal keybind and every module setting, including a 2D saturation/brightness colour
+ * picker with a hue bar and an alpha ramp. A HUD editor button in the header opens the
  * drag-and-drop HUD layout screen.
  * <p>
  * Layout is band based: the category header, the scrollable grid viewport and the footer each
@@ -53,7 +53,7 @@ public final class ClickGuiScreen extends Screen {
     private static final float SIDEBAR_WIDTH = 144.0F;
     private static final float HEADER_HEIGHT = 46.0F;
     private static final float FOOTER_HEIGHT = 24.0F;
-    private static final float CARD_HEIGHT = 44.0F;
+    private static final float CARD_HEIGHT = 52.0F;
     private static final float CARD_GAP = 6.0F;
     private static final float PANEL_MAX_WIDTH = 620.0F;
     private static final float PANEL_MAX_HEIGHT = 404.0F;
@@ -68,7 +68,18 @@ public final class ClickGuiScreen extends Screen {
     private static final float ROW_KEYBIND = 24.0F;
     private static final float ROW_BOOLEAN = 22.0F;
     private static final float ROW_SLIDER = 26.0F;
-    private static final float ROW_COLOR = 36.0F;
+    private static final float ROW_COLOR = 90.0F;
+
+    /** Side of the saturation/brightness square inside a colour row. */
+    private static final float PICKER_SQUARE = 62.0F;
+    /** Width of the hue and alpha bars beside the square. */
+    private static final float PICKER_BAR = 8.0F;
+    /** Gap between the square and each bar. */
+    private static final float PICKER_GAP = 6.0F;
+    /** Distance from the top of a colour row to the top of the picker. */
+    private static final float PICKER_TOP = 16.0F;
+    /** Bands used to rasterise the hue and alpha bars. */
+    private static final int PICKER_BANDS = 32;
 
     private static final float COSMETICS_BANNER = 44.0F;
     private static final float COSMETICS_TILE = 46.0F;
@@ -91,9 +102,6 @@ public final class ClickGuiScreen extends Screen {
     private static final float SWITCH_WIDTH = 26.0F;
     private static final float SWITCH_HEIGHT = 14.0F;
     private static final float SWITCH_MARGIN = 9.0F;
-    private static final float SWITCH_TOP = 9.0F;
-    private static final float SETTINGS_ICON_SIZE = 14.0F;
-    private static final float SETTINGS_ICON_GAP = 4.0F;
     private static final float SETTINGS_SWITCH_MARGIN = 34.0F;
     private static final float SETTINGS_SWITCH_TOP = 4.0F;
 
@@ -143,6 +151,15 @@ public final class ClickGuiScreen extends Screen {
     private int dragChannel = -1;
     private float dragTrackX;
     private float dragTrackWidth;
+
+    /** The colour currently being picked in the 2D picker, if any. */
+    private ColorSetting dragPicker;
+    /** 0 = saturation/brightness square, 1 = hue bar, 2 = alpha ramp. */
+    private int dragPickerPart;
+    /** Picker geometry frozen at drag start, so a scroll mid-drag cannot move the target. */
+    private PickerGeometry dragPickerGeometry;
+    /** Cached HSV per colour setting, so picking black or grey never loses the hue. */
+    private final Map<ColorSetting, float[]> pickerValues = new HashMap<>();
 
     private final Animation gridScrollAnimation = new Animation(18.0F);
     private float gridScroll;
@@ -308,7 +325,7 @@ public final class ClickGuiScreen extends Screen {
 
     private static float presetRowHeight(float width) {
         int columns = presetColumns(width);
-        int rows = (ThemeModule.Preset.values().length + columns - 1) / columns;
+        int rows = (ThemeModule.PRESET_COUNT + columns - 1) / columns;
         return 12.0F + rows * 22.0F + (rows - 1) * 4.0F + 10.0F;
     }
 
@@ -336,7 +353,10 @@ public final class ClickGuiScreen extends Screen {
             y += ROW_KEYBIND + 2.0F;
         }
         for (Setting setting : this.selected.getSettings()) {
-            if (theme != null && setting == theme.presetSetting()) {
+            // The mode row is replaced by the preset chips, and the custom palette storage is
+            // internal: neither may be rendered as a normal settings row.
+            if (theme != null
+                    && (setting == theme.presetSetting() || theme.isCustomStorage(setting))) {
                 continue;
             }
             if (setting instanceof TextSetting) {
@@ -628,51 +648,30 @@ public final class ClickGuiScreen extends Screen {
                         iconX + 12.0F, iconY + 8.0F, Theme.primary(), false);
 
                 float textX = geometry.textX();
-                // On a very narrow panel the gear/switch would overlap the icon and text. The
-                // card keeps its full click behaviour (left toggles, right opens settings) and
-                // simply drops the decorative controls instead of drawing collisions.
+                // The card is deliberately just the icon, the title, a wrapped description and
+                // the toggle. Right-click is the only settings affordance, so the gear is gone
+                // and the description owns the space it freed. On a very narrow panel the
+                // switch is dropped (right-click still opens settings) instead of colliding.
                 boolean compact = geometry.compact();
                 float switchX = geometry.switchX();
-                float gearX = geometry.gearX();
-                float gearY = geometry.gearY();
                 float textRight = geometry.textRight();
-                String keybind = card.module.getKeybind() == KeyNames.NONE
-                        ? null : "[" + card.module.getKeybindName() + "]";
 
                 RenderUtils.text(context, textRenderer,
                         RenderUtils.fit(textRenderer, card.module.getName(), textRight - textX),
                         textX, y + 8.0F, 0xFFF7FDFF, false);
-                RenderUtils.text(context, textRenderer,
-                        RenderUtils.fit(textRenderer, card.module.getDescription(), textRight - textX),
-                        textX, y + 21.0F, ColorUtils.rgba(0x8B95A6, 215), false);
 
-                if (keybind != null) {
-                    RenderUtils.text(context, textRenderer,
-                            RenderUtils.fit(textRenderer, keybind, textRight - textX),
-                            textX, y + 32.0F, Theme.primary(200), false);
+                // Word-wrapped, never cut mid-word: whatever does not fit is ellipsised on the
+                // last line instead of vanishing halfway through a sentence.
+                List<String> description = new ArrayList<>();
+                wrapInto(description, textRenderer, card.module.getDescription(), textRight - textX, 3);
+                for (int line = 0; line < description.size(); line++) {
+                    RenderUtils.text(context, textRenderer, description.get(line),
+                            textX, y + 21.0F + line * 9.0F, ColorUtils.rgba(0x8B95A6, 215), false);
                 }
 
-                if (!compact) {
-                    // Dedicated settings affordance: three tiny sliders. Right-click anywhere on
-                    // the card also opens settings, and left-click toggles the module.
-                    boolean gearHover = inViewport && isInside(mouseX, mouseY, gearX, gearY,
-                            SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
-                    RenderUtils.roundedRect(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
-                            ColorUtils.rgba(0xFFFFFF, gearHover ? 20 : 8));
-                    RenderUtils.roundedBorder(context, gearX, gearY, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, 4.0F,
-                            1.0F, ColorUtils.rgba(0xFFFFFF, gearHover ? 48 : 18));
-                    for (int line = 0; line < 3; line++) {
-                        float lineY = gearY + 4.0F + line * 3.0F;
-                        RenderUtils.roundedRect(context, gearX + 3.0F, lineY, 8.0F, 1.0F, 0.5F,
-                                ColorUtils.rgba(0xFFFFFF, 80));
-                        float knobX = gearX + 4.0F + (line == 0 ? 1.0F : line == 1 ? 4.5F : 2.0F);
-                        RenderUtils.roundedRect(context, knobX, lineY - 1.0F, 2.0F, 3.0F, 1.0F,
-                                Theme.primary(210));
-                    }
-
-                    if (card.module.isToggleable()) {
-                        drawSwitch(context, switchX, y + SWITCH_TOP, SWITCH_WIDTH, SWITCH_HEIGHT, switchAmount);
-                    }
+                if (!compact && card.module.isToggleable()) {
+                    drawSwitch(context, switchX, y + (card.height - SWITCH_HEIGHT) / 2.0F,
+                            SWITCH_WIDTH, SWITCH_HEIGHT, switchAmount);
                 }
             }
         }
@@ -756,18 +755,18 @@ public final class ClickGuiScreen extends Screen {
 
     /**
      * One authoritative card geometry for both painting and hit-testing. Keeping this in one
-     * place means a compact card cannot draw a gear that its mouse handler refuses to open.
+     * place means a compact card cannot draw a switch that its mouse handler refuses to move.
      */
     private CardGeometry cardGeometry(Card card, float offset) {
         float x = card.x + offset;
         float y = card.y - this.gridScroll;
         float switchX = x + card.width - SWITCH_WIDTH - SWITCH_MARGIN;
-        float gearX = switchX - SETTINGS_ICON_GAP - SETTINGS_ICON_SIZE;
-        float gearY = y + (card.height - SETTINGS_ICON_SIZE) / 2.0F;
         boolean compact = card.width < COMPACT_CARD_WIDTH;
+        boolean showSwitch = !compact && card.module.isToggleable();
         float textX = x + 39.0F;
-        float textRight = compact ? x + card.width - 9.0F : gearX - 8.0F;
-        return new CardGeometry(x, y, textX, textRight, switchX, gearX, gearY, compact);
+        // Text stops where the switch starts, and uses the freed gear column otherwise.
+        float textRight = showSwitch ? switchX - 8.0F : x + card.width - 9.0F;
+        return new CardGeometry(x, y, textX, textRight, switchX, compact);
     }
 
     /** Smoothly interpolates the switch after a click instead of snapping between states. */
@@ -822,10 +821,20 @@ public final class ClickGuiScreen extends Screen {
         float nameWidth = this.contentWidth - 56.0F - categoryWidth - 16.0F;
         RenderUtils.text(context, textRenderer,
                 RenderUtils.fit(textRenderer, this.selected.getName(), nameWidth),
-                titleX, this.contentY + 5.0F, 0xFFF7FDFF, false);
+                titleX, this.contentY + 1.0F, 0xFFF7FDFF, false);
         RenderUtils.text(context, textRenderer, category,
-                this.contentX + this.contentWidth - categoryWidth, this.contentY + 6.0F,
+                this.contentX + this.contentWidth - categoryWidth, this.contentY + 2.0F,
                 Theme.primary(220), false);
+
+        // The full description gets its own line inside the header, directly under the module
+        // name, so a long sentence is never truncated the way an inline copy would be.
+        String description = this.selected.getDescription();
+        if (!description.isEmpty()) {
+            RenderUtils.text(context, textRenderer,
+                    RenderUtils.fit(textRenderer, description, this.contentWidth - 4.0F),
+                    this.contentX, this.contentY + 12.0F,
+                    ColorUtils.rgba(0x8B95A6, 210), false);
+        }
 
         RenderUtils.hairline(context, this.contentX, this.contentY + 24.0F, this.contentWidth,
                 ColorUtils.rgba(0xFFFFFF, 16));
@@ -940,27 +949,269 @@ public final class ClickGuiScreen extends Screen {
                         RenderUtils.fit(textRenderer, setting.getName(), swatchX - (x + 8.0F) - hexWidth - 18.0F),
                         x + 8.0F, y + 3.0F, ColorUtils.rgba(0xC3D2E0, 235), false);
 
-                float labelY = y + 17.0F;
-                String[] labels = {"R", "G", "B", "A"};
-                for (int channel = 0; channel < 4; channel++) {
-                    float channelX = colorChannelX(x, width, channel);
-                    RenderUtils.text(context, textRenderer, labels[channel], channelX, labelY,
-                            ColorUtils.rgba(0x8B95A6, 220), false);
-                    drawSlider(context, channelX + 8.0F, labelY + 11.0F, colorTrackWidth(width) - 8.0F,
-                            setting.getChannelRatio(channel));
-                }
+                renderColorPicker(context, textRenderer, row, setting, x, y, mouseX, mouseY);
             }
             default -> {
             }
         }
     }
 
-    private static float colorTrackWidth(float width) {
-        return Math.max(20.0F, (width - 24.0F) / 4.0F - 6.0F);
+    /* ---------------------------------------------------------- colour picker */
+
+    /**
+     * Draws the 2D saturation/brightness square with its hue bar and alpha ramp, plus the
+     * numeric readout. The square is a white-to-hue ramp darkened by a vertical black veil, so
+     * every point is exactly the colour the cursor would pick there.
+     */
+    private void renderColorPicker(DrawContext context, TextRenderer textRenderer, Row row,
+                                   ColorSetting setting, float x, float y, int mouseX, int mouseY) {
+        PickerGeometry geometry = pickerGeometry(row, x, y);
+        float[] hsv = pickerHsv(setting);
+        float hue = hsv[0];
+        float saturation = hsv[1];
+        float brightness = hsv[2];
+        int alpha = setting.getChannel(3);
+        int pureHue = hsvColor(hue, 1.0F, 1.0F, 255);
+
+        float squareX = geometry.squareX();
+        float squareY = geometry.squareY();
+        float size = geometry.squareSize();
+        int left = (int) Math.floor(squareX);
+        int top = (int) Math.floor(squareY);
+        int right = (int) Math.ceil(squareX + size);
+
+        context.fill(left, top, right, (int) Math.ceil(squareY + size), pureHue);
+        RenderUtils.roundedHorizontalGradient(context, squareX, squareY, size, size, 0.0F,
+                0xFFFFFFFF, pureHue);
+        for (int band = 0; band < PICKER_BANDS; band++) {
+            float bandTop = squareY + size * band / PICKER_BANDS;
+            float bandBottom = squareY + size * (band + 1) / PICKER_BANDS;
+            int veil = Math.round(255.0F * band / (PICKER_BANDS - 1.0F));
+            context.fill(left, (int) Math.floor(bandTop), right, (int) Math.ceil(bandBottom),
+                    veil << 24);
+        }
+        boolean squareHover = isInside(mouseX, mouseY, squareX, squareY, size, size);
+        RenderUtils.roundedBorder(context, squareX, squareY, size, size, 0.0F, 1.0F,
+                ColorUtils.rgba(0xFFFFFF, squareHover ? 70 : 40));
+
+        float markerX = squareX + size * saturation;
+        float markerY = squareY + size * (1.0F - brightness);
+        RenderUtils.circle(context, markerX, markerY, 4.5F, ColorUtils.rgba(0x000000, 170));
+        RenderUtils.circle(context, markerX, markerY, 3.5F, 0xFFFFFFFF);
+
+        // Hue bar: one solid band per hue slice, a white line marking the picked hue.
+        for (int band = 0; band < PICKER_BANDS; band++) {
+            float bandTop = squareY + size * band / PICKER_BANDS;
+            float bandBottom = squareY + size * (band + 1) / PICKER_BANDS;
+            int bandColor = hsvColor((band + 0.5F) / PICKER_BANDS, 1.0F, 1.0F, 255);
+            context.fill((int) Math.floor(geometry.hueX()), (int) Math.floor(bandTop),
+                    (int) Math.ceil(geometry.hueX() + PICKER_BAR), (int) Math.ceil(bandBottom),
+                    bandColor);
+        }
+        RenderUtils.roundedBorder(context, geometry.hueX(), squareY, PICKER_BAR, size, 2.0F, 1.0F,
+                ColorUtils.rgba(0xFFFFFF, 40));
+        RenderUtils.roundedRect(context, geometry.hueX() - 2.0F, squareY + size * hue - 1.0F,
+                PICKER_BAR + 4.0F, 2.0F, 1.0F, 0xFFFFFFFF);
+
+        // Alpha ramp: the picked colour from fully transparent at the top to opaque at the base.
+        int rgb = setting.getColor() & 0xFFFFFF;
+        for (int band = 0; band < PICKER_BANDS; band++) {
+            float bandTop = squareY + size * band / PICKER_BANDS;
+            float bandBottom = squareY + size * (band + 1) / PICKER_BANDS;
+            int bandAlpha = Math.round(255.0F * band / (PICKER_BANDS - 1.0F));
+            context.fill((int) Math.floor(geometry.alphaX()), (int) Math.floor(bandTop),
+                    (int) Math.ceil(geometry.alphaX() + PICKER_BAR), (int) Math.ceil(bandBottom),
+                    bandAlpha << 24 | rgb);
+        }
+        RenderUtils.roundedBorder(context, geometry.alphaX(), squareY, PICKER_BAR, size, 2.0F, 1.0F,
+                ColorUtils.rgba(0xFFFFFF, 40));
+        RenderUtils.roundedRect(context, geometry.alphaX() - 2.0F,
+                squareY + size * (alpha / 255.0F) - 1.0F, PICKER_BAR + 4.0F, 2.0F, 1.0F, 0xFFFFFFFF);
+
+        float infoX = geometry.alphaX() + PICKER_BAR + 12.0F;
+        RenderUtils.text(context, textRenderer, "H " + Math.round(hue * 360.0F),
+                infoX, squareY + 1.0F, ColorUtils.rgba(0x8B95A6, 220), false);
+        RenderUtils.text(context, textRenderer, "S " + Math.round(saturation * 100.0F),
+                infoX, squareY + 13.0F, ColorUtils.rgba(0x8B95A6, 220), false);
+        RenderUtils.text(context, textRenderer, "V " + Math.round(brightness * 100.0F),
+                infoX, squareY + 25.0F, ColorUtils.rgba(0x8B95A6, 220), false);
+        RenderUtils.text(context, textRenderer, "A " + alpha,
+                infoX, squareY + 37.0F, ColorUtils.rgba(0x8B95A6, 220), false);
     }
 
-    private static float colorChannelX(float x, float width, int channel) {
-        return x + 8.0F + channel * (colorTrackWidth(width) + 8.0F);
+    /** Geometry of one colour row's square, hue bar and alpha ramp. */
+    private PickerGeometry pickerGeometry(Row row, float x, float y) {
+        float size = Math.max(18.0F, Math.min(PICKER_SQUARE, row.height - PICKER_TOP - 8.0F));
+        float squareX = x + 8.0F;
+        float squareY = y + PICKER_TOP;
+        float hueX = squareX + size + PICKER_GAP;
+        float alphaX = hueX + PICKER_BAR + PICKER_GAP;
+        return new PickerGeometry(squareX, squareY, size, hueX, alphaX);
+    }
+
+    private void beginPickerDrag(ColorSetting setting, int part, PickerGeometry geometry,
+                                 double mouseX, double mouseY) {
+        this.dragPicker = setting;
+        this.dragPickerPart = part;
+        this.dragPickerGeometry = geometry;
+        applyPickerDrag(mouseX, mouseY);
+    }
+
+    /** Writes the cursor position into the colour being dragged. */
+    private void applyPickerDrag(double mouseX, double mouseY) {
+        PickerGeometry geometry = this.dragPickerGeometry;
+        if (this.dragPicker == null || geometry == null) {
+            return;
+        }
+        float size = geometry.squareSize();
+        if (size <= 0.0F) {
+            return;
+        }
+        float[] hsv = pickerHsv(this.dragPicker);
+        switch (this.dragPickerPart) {
+            case 0 -> {
+                hsv[1] = MathHelper.clamp((float) (mouseX - geometry.squareX()) / size, 0.0F, 1.0F);
+                hsv[2] = 1.0F - MathHelper.clamp((float) (mouseY - geometry.squareY()) / size, 0.0F, 1.0F);
+            }
+            case 1 -> hsv[0] = MathHelper.clamp((float) (mouseY - geometry.squareY()) / size, 0.0F, 1.0F);
+            default -> {
+                float ratio = MathHelper.clamp((float) (mouseY - geometry.squareY()) / size, 0.0F, 1.0F);
+                this.dragPicker.setChannel(3, ratio);
+                return;
+            }
+        }
+        int alpha = this.dragPicker.getChannel(3);
+        this.dragPicker.setColor((alpha & 0xFF) << 24
+                | hsvColor(hsv[0], hsv[1], hsv[2], 255) & 0xFFFFFF);
+    }
+
+    /**
+     * Cached HSV triple for a colour setting. The cache is only trusted while it still maps back
+     * to the setting's own colour, so a preset change or a hand-edited hex re-derives it.
+     */
+    private float[] pickerHsv(ColorSetting setting) {
+        float[] hsv = this.pickerValues.get(setting);
+        if (hsv != null
+                && (hsvColor(hsv[0], hsv[1], hsv[2], 255) & 0xFFFFFF) == (setting.getColor() & 0xFFFFFF)) {
+            return hsv;
+        }
+        hsv = rgbToHsv(setting.getColor());
+        this.pickerValues.put(setting, hsv);
+        return hsv;
+    }
+
+    /** Hue, saturation and brightness of a packed colour, each in 0..1. */
+    private static float[] rgbToHsv(int color) {
+        float red = (color >>> 16 & 0xFF) / 255.0F;
+        float green = (color >>> 8 & 0xFF) / 255.0F;
+        float blue = (color & 0xFF) / 255.0F;
+        float max = Math.max(red, Math.max(green, blue));
+        float min = Math.min(red, Math.min(green, blue));
+        float delta = max - min;
+        float hue = 0.0F;
+        if (delta > 0.00001F) {
+            if (max == red) {
+                hue = (green - blue) / delta % 6.0F;
+            } else if (max == green) {
+                hue = (blue - red) / delta + 2.0F;
+            } else {
+                hue = (red - green) / delta + 4.0F;
+            }
+            hue /= 6.0F;
+            if (hue < 0.0F) {
+                hue += 1.0F;
+            }
+        }
+        float saturation = max <= 0.00001F ? 0.0F : delta / max;
+        return new float[]{hue, saturation, max};
+    }
+
+    /** Packed colour from hue, saturation and brightness, each in 0..1. */
+    private static int hsvColor(float hue, float saturation, float brightness, int alpha) {
+        float scaled = (hue - (float) Math.floor(hue)) * 6.0F;
+        int sector = (int) Math.floor(scaled) % 6;
+        float fraction = scaled - (float) Math.floor(scaled);
+        float value = brightness;
+        float p = value * (1.0F - saturation);
+        float q = value * (1.0F - saturation * fraction);
+        float t = value * (1.0F - saturation * (1.0F - fraction));
+        float red;
+        float green;
+        float blue;
+        switch (sector) {
+            case 0 -> {
+                red = value;
+                green = t;
+                blue = p;
+            }
+            case 1 -> {
+                red = q;
+                green = value;
+                blue = p;
+            }
+            case 2 -> {
+                red = p;
+                green = value;
+                blue = t;
+            }
+            case 3 -> {
+                red = p;
+                green = q;
+                blue = value;
+            }
+            case 4 -> {
+                red = t;
+                green = p;
+                blue = value;
+            }
+            default -> {
+                red = value;
+                green = p;
+                blue = q;
+            }
+        }
+        return (alpha & 0xFF) << 24
+                | Math.round(red * 255.0F) << 16
+                | Math.round(green * 255.0F) << 8
+                | Math.round(blue * 255.0F) & 0xFF;
+    }
+
+    /**
+     * Word-wraps {@code value} into at most {@code maxLines} lines that fit {@code maxWidth}.
+     * When the text still overflows, the last line is ellipsised, so a card never cuts a word
+     * in half or paints outside its own bounds.
+     */
+    private static void wrapInto(List<String> lines, TextRenderer textRenderer, String value,
+                                 float maxWidth, int maxLines) {
+        String remaining = value == null ? "" : value.trim();
+        if (maxWidth <= 8.0F || maxLines <= 0) {
+            return;
+        }
+        while (!remaining.isEmpty() && lines.size() < maxLines) {
+            if (textRenderer.getWidth(remaining) <= maxWidth) {
+                lines.add(remaining);
+                return;
+            }
+            int cut = remaining.length();
+            while (cut > 1 && textRenderer.getWidth(remaining.substring(0, cut).trim()) > maxWidth) {
+                cut--;
+            }
+            int space = remaining.lastIndexOf(' ', cut);
+            if (space <= 0) {
+                space = cut;
+            }
+            String line = remaining.substring(0, space).trim();
+            String rest = remaining.substring(space).trim();
+            if (lines.size() == maxLines - 1) {
+                lines.add(RenderUtils.fit(textRenderer, (line + " " + rest).trim(), maxWidth));
+                return;
+            }
+            if (line.isEmpty()) {
+                return;
+            }
+            lines.add(line);
+            remaining = rest;
+        }
     }
 
     private void drawSlider(DrawContext context, float x, float y, float width, float ratio) {
@@ -996,35 +1247,36 @@ public final class ClickGuiScreen extends Screen {
         }
         RenderUtils.text(context, textRenderer, "Presets", x + 8.0F, y + 1.0F,
                 ColorUtils.rgba(0xC3D2E0, 235), false);
-        if (theme.presetSetting().getIndex() == ThemeModule.CUSTOM_INDEX) {
-            String custom = "Custom";
-            RenderUtils.text(context, textRenderer, custom,
-                    x + row.width - 8.0F - textRenderer.getWidth(custom), y + 1.0F,
-                    Theme.primary(190), false);
-        }
 
+        int activeIndex = theme.presetSetting().getIndex();
         int columns = presetColumns(row.width);
         float chipWidth = (row.width - 16.0F - (columns - 1) * 4.0F) / columns;
         float chipHeight = 22.0F;
         ThemeModule.Preset[] presets = ThemeModule.Preset.values();
-        for (int index = 0; index < presets.length; index++) {
+        // One chip per built-in palette plus the saved Custom palette, so the player can always
+        // jump back to the exact colours they picked without retyping them.
+        for (int index = 0; index < ThemeModule.PRESET_COUNT; index++) {
+            boolean custom = index == ThemeModule.CUSTOM_INDEX;
+            int chipPrimary = custom ? theme.customPrimaryColor() : presets[index].getPrimary();
+            int chipSecondary = custom ? theme.customSecondaryColor() : presets[index].getSecondary();
+            String label = custom ? "Custom" : presets[index].getDisplayName();
             int column = index % columns;
             int line = index / columns;
             float chipX = x + 8.0F + column * (chipWidth + 4.0F);
             float chipY = y + 12.0F + line * (chipHeight + 4.0F);
-            boolean active = index == theme.presetSetting().getIndex();
+            boolean active = index == activeIndex;
             boolean hover = isInside(mouseX, mouseY, chipX, chipY, chipWidth, chipHeight);
 
             RenderUtils.roundedRect(context, chipX, chipY, chipWidth, chipHeight, 5.0F,
-                    active ? ColorUtils.rgba(presets[index].getPrimary(), 28)
+                    active ? ColorUtils.rgba(chipPrimary, 28)
                             : ColorUtils.rgba(0xFFFFFF, hover ? 12 : 7));
             RenderUtils.roundedBorder(context, chipX, chipY, chipWidth, chipHeight, 5.0F, 1.0F,
                     active ? Theme.primary(150)
                             : ColorUtils.rgba(0xFFFFFF, hover ? 28 : 14));
             RenderUtils.roundedHorizontalGradient(context, chipX + 6.0F, chipY + 6.0F, 10.0F, 10.0F,
-                    3.0F, presets[index].getPrimary(), presets[index].getSecondary());
+                    3.0F, chipPrimary, chipSecondary);
             RenderUtils.text(context, textRenderer,
-                    RenderUtils.fit(textRenderer, presets[index].getDisplayName(), chipWidth - 25.0F),
+                    RenderUtils.fit(textRenderer, label, chipWidth - 25.0F),
                     chipX + 21.0F, chipY + 6.5F,
                     active ? 0xFFF7FDFF : ColorUtils.rgba(0x9AA5B5, 235), false);
         }
@@ -1040,7 +1292,7 @@ public final class ClickGuiScreen extends Screen {
         int columns = presetColumns(row.width);
         float chipWidth = (row.width - 16.0F - (columns - 1) * 4.0F) / columns;
         float chipHeight = 22.0F;
-        for (int index = 0; index < ThemeModule.Preset.values().length; index++) {
+        for (int index = 0; index < ThemeModule.PRESET_COUNT; index++) {
             int column = index % columns;
             int line = index / columns;
             float chipX = x + 8.0F + column * (chipWidth + 4.0F);
@@ -1137,17 +1389,13 @@ public final class ClickGuiScreen extends Screen {
                 if (!isInside(mouseX, mouseY, geometry.x(), y, card.width, card.height)) {
                     continue;
                 }
-                boolean onGear = !geometry.compact() && isInside(mouseX, mouseY,
-                        geometry.gearX(), geometry.gearY(),
-                        SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE);
-
                 if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-                    // Secondary click always opens configuration.
+                    // Secondary click is the one and only way into a module's configuration.
                     openSettings(card.module);
                     return true;
                 }
                 if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-                    if (onGear || !card.module.isToggleable()) {
+                    if (!card.module.isToggleable()) {
                         // Configuration-only modules (Theme) have no meaningful off state, so
                         // a primary click opens their editors instead of doing nothing.
                         openSettings(card.module);
@@ -1219,17 +1467,16 @@ public final class ClickGuiScreen extends Screen {
             }
             case COLOR -> {
                 ColorSetting setting = (ColorSetting) row.setting;
-                float trackWidth = colorTrackWidth(row.width) - 8.0F;
-                for (int channel = 0; channel < 4; channel++) {
-                    float channelX = colorChannelX(baseX, row.width, channel) + 8.0F;
-                    if (mouseX >= channelX - 4.0F && mouseX <= channelX + trackWidth + 4.0F) {
-                        this.dragSetting = setting;
-                        this.dragChannel = channel;
-                        this.dragTrackX = channelX;
-                        this.dragTrackWidth = trackWidth;
-                        applyDrag(mouseX);
-                        return;
-                    }
+                PickerGeometry geometry = pickerGeometry(row, baseX, row.y - this.scrollOffset);
+                if (isInside(mouseX, mouseY, geometry.squareX(), geometry.squareY(),
+                        geometry.squareSize(), geometry.squareSize())) {
+                    beginPickerDrag(setting, 0, geometry, mouseX, mouseY);
+                } else if (isInside(mouseX, mouseY, geometry.hueX(), geometry.squareY(),
+                        PICKER_BAR, geometry.squareSize())) {
+                    beginPickerDrag(setting, 1, geometry, mouseX, mouseY);
+                } else if (isInside(mouseX, mouseY, geometry.alphaX(), geometry.squareY(),
+                        PICKER_BAR, geometry.squareSize())) {
+                    beginPickerDrag(setting, 2, geometry, mouseX, mouseY);
                 }
             }
             default -> {
@@ -1239,9 +1486,15 @@ public final class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseDragged(Click click, double offsetX, double offsetY) {
-        if (this.dragSetting != null && click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            applyDrag(click.x());
-            return true;
+        if (click.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (this.dragPicker != null) {
+                applyPickerDrag(click.x(), click.y());
+                return true;
+            }
+            if (this.dragSetting != null) {
+                applyDrag(click.x());
+                return true;
+            }
         }
         return super.mouseDragged(click, offsetX, offsetY);
     }
@@ -1266,6 +1519,12 @@ public final class ClickGuiScreen extends Screen {
 
     @Override
     public boolean mouseReleased(Click click) {
+        if (this.dragPicker != null) {
+            this.dragPicker = null;
+            this.dragPickerGeometry = null;
+            ConfigManager.save();
+            return true;
+        }
         if (this.dragSetting != null) {
             this.dragSetting = null;
             this.dragChannel = -1;
@@ -1434,7 +1693,12 @@ public final class ClickGuiScreen extends Screen {
     }
 
     private record CardGeometry(float x, float y, float textX, float textRight,
-                                float switchX, float gearX, float gearY, boolean compact) {
+                                float switchX, boolean compact) {
+    }
+
+    /** One colour row's square, hue bar and alpha ramp, shared by painting and hit-testing. */
+    private record PickerGeometry(float squareX, float squareY, float squareSize,
+                                  float hueX, float alphaX) {
     }
 
     private enum RowKind { PRESETS, KEYBIND, TEXT, BOOLEAN, MODE, SLIDER, COLOR }
