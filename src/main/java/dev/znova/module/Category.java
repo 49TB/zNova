@@ -8,6 +8,7 @@ package dev.znova.module;
  * sidebar and every card at once. A category only keeps its label and its single-glyph icon.
  */
 public enum Category {
+    SKYWARS("Skywars", "W"),
     PERFORMANCE("Performance", "P"),
     VISUAL("Visual", "V"),
     UTILITY("Utility", "U"),

@@ -249,17 +249,17 @@ public final class ClickGuiScreen extends Screen {
         this.gridWidth = Math.max(40.0F, this.contentWidth - SCROLLBAR_GUTTER);
 
         this.tabs.clear();
-        // Six categories instead of four: shrink the tab strip on short windows so it can
+        // Seven categories instead of four: shrink the tab strip on short windows so it can
         // never run under the footer, while keeping the 28px row on normal resolutions.
         int tabCount = Category.values().length;
         float tabSpace = Math.max(40.0F,
                 this.panelHeight - HEADER_HEIGHT - FOOTER_HEIGHT - 12.0F);
-        float tabHeight = MathHelper.clamp((tabSpace - (tabCount - 1) * 4.0F) / tabCount,
-                16.0F, 28.0F);
+        float tabHeight = MathHelper.clamp((tabSpace - (tabCount - 1) * 3.0F) / tabCount,
+                12.0F, 28.0F);
         float tabY = this.panelY + HEADER_HEIGHT + 8.0F;
         for (Category value : Category.values()) {
             this.tabs.add(new Tab(value, this.panelX + 8.0F, tabY, this.sidebarWidth - 16.0F, tabHeight));
-            tabY += tabHeight + 4.0F;
+            tabY += tabHeight + 3.0F;
         }
 
         layoutCards();
@@ -540,7 +540,7 @@ public final class ClickGuiScreen extends Screen {
             }
 
             // On a very narrow window the icon and count give way so the full name still fits.
-            boolean compact = tab.width < 108.0F;
+            boolean compact = tab.width < 108.0F || tab.height < 20.0F;
             float labelX = compact ? tab.x + 10.0F : tab.x + 31.0F;
             float textY = tab.y + (tab.height - 8.0F) / 2.0F;
             if (!compact) {

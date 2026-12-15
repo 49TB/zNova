@@ -16,6 +16,7 @@ import dev.znova.module.modules.ThemeModule;
 import dev.znova.module.modules.ViewDistanceModule;
 import dev.znova.module.modules.EntityDistanceModule;
 import dev.znova.module.modules.FullbrightModule;
+import dev.znova.module.modules.GearHighlightModule;
 import dev.znova.module.modules.InfoHudModules;
 import dev.znova.module.modules.ParticlesModule;
 import dev.znova.module.modules.WatermarkModule;
@@ -40,6 +41,9 @@ public final class ModuleManager {
         for (Category category : Category.values()) {
             this.byCategory.put(category, new ArrayList<>());
         }
+
+        // Skywars
+        register(new GearHighlightModule());
 
         // Overlay
         register(new WatermarkModule());
