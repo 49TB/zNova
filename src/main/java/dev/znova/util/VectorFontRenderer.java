@@ -3,6 +3,7 @@ package dev.znova.util;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -52,14 +53,16 @@ import java.util.Set;
  * white glyph coverage by the vertex colour. Positions are not rounded to whole pixels, so a
  * smooth hover or scroll animation moves the text continuously.
  * <p>
- * Rasterising the atlas takes a moment on a cold JVM and allocates AWT objects, so
- * {@link #prewarm()} runs that pass on a daemon worker thread at client start-up. Until the
- * worker finishes, {@link #isActive()} returns {@code false} and {@link RenderUtils} keeps
- * drawing with the vanilla {@code TextRenderer}; the finished atlas is then installed on the
- * render thread by the next {@link #isActive()} call. Nothing here is allowed to take the
- * client down: if AWT, the font or the GPU texture is unavailable, text simply stays on the
- * vanilla font. The Client settings toggle "Vector Font" (in the ClickGUI module) reverts to
- * vanilla text on demand.
+ * Rasterising the atlas takes a moment on a cold JVM and allocates AWT objects, so it is
+ * never done during mod initialisation: {@link #ensureAtlas()} starts the daemon worker
+ * lazily on the first render-thread frame ({@link RenderSystem#isOnRenderThread()}) after the
+ * shader reload has finished, with {@code java.awt.headless=true} set beforehand so AWT can
+ * never try to open a display. Until the worker finishes, {@link #isActive()} returns
+ * {@code false} and {@link RenderUtils} keeps drawing with the vanilla {@code TextRenderer};
+ * the finished atlas is then installed on the render thread by the next {@link #isActive()}
+ * call. Nothing here is allowed to take the client down: if AWT, the font, the shader or the
+ * GPU texture is unavailable, text simply stays on the vanilla font. The Client settings
+ * toggle "Vector Font" (in the ClickGUI module) reverts to vanilla text on demand.
  */
 public final class VectorFontRenderer {
     /** Texture of the generated glyph atlas. */
@@ -123,23 +126,19 @@ public final class VectorFontRenderer {
     }
 
     /**
-     * Starts rasterising the glyph atlas on a daemon worker. Called once at client
-     * initialisation so the first text frame never pays the AWT start-up cost.
-     */
-    public static void prewarm() {
-        if (!prepareStarted) {
-            startPrepare();
-        }
-    }
-
-    /**
-     * Whether vector text is active: the Client setting is on, the worker finished the
-     * atlas and it has been installed on the render thread. While the atlas is still being
-     * prepared this returns {@code false}, so the caller keeps using the vanilla font.
+     * Whether vector text is active: the Client setting is on, the custom text pipeline is
+     * usable, the worker finished the atlas and it has been installed on the render thread.
+     * While the shader reload or the atlas preparation is still running this returns
+     * {@code false}, so the caller keeps using the vanilla font.
      */
     public static boolean isActive() {
         ClickGuiModule module = ClickGuiModule.instance();
         if (module != null && !module.vectorFontEnabled()) {
+            return false;
+        }
+        // znova:core/vector_text can only compile once the client shader reloader has run;
+        // before that the vanilla font draws the frame instead.
+        if (!PipelineGate.ready()) {
             return false;
         }
         return ensureAtlas();
@@ -317,6 +316,10 @@ public final class VectorFontRenderer {
         if (state == State.FAILED) {
             return false;
         }
+        // Lazy start: AWT and GL texture creation are only ever touched on render frames.
+        if (!RenderSystem.isOnRenderThread()) {
+            return false;
+        }
         if (!prepareStarted) {
             startPrepare();
         }
@@ -344,6 +347,7 @@ public final class VectorFontRenderer {
 
     private static void startPrepare() {
         prepareStarted = true;
+        ensureHeadlessAwt();
         Thread thread = new Thread(() -> {
             try {
                 prepared = AtlasBuilder.prepare();
@@ -356,6 +360,16 @@ public final class VectorFontRenderer {
         }, "znova-font");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * AWT must never try to reach a display: the atlas is rasterised off-screen on a worker
+     * thread. The property is set before any {@code java.awt.*} class is loaded.
+     */
+    private static void ensureHeadlessAwt() {
+        if (System.getProperty("java.awt.headless") == null) {
+            System.setProperty("java.awt.headless", "true");
+        }
     }
 
     /** Uploads the worker-built atlas and publishes its glyph tables (render thread only). */
@@ -502,6 +516,8 @@ public final class VectorFontRenderer {
         }
 
         private static Prepared prepare() {
+            // First line before any java.awt type is touched on this thread.
+            ensureHeadlessAwt();
             java.awt.Font[] bundled = loadBundled();
             String family = preferredFamily();
             java.awt.Font[] base = new java.awt.Font[STYLES];

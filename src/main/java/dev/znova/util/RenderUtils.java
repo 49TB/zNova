@@ -30,6 +30,12 @@ public final class RenderUtils {
 
     /* ------------------------------------------------------------------ text */
 
+    // Every text draw (vector font and vanilla fallback alike) waits for PipelineGate: in
+    // 1.21.11 both the znova:core/vector_text pipeline and the vanilla gui_text pipeline fail
+    // to compile while the first resource reload is still running, so drawing text then would
+    // only log shader errors and leave the glyphs undrawn. The splash screen keeps its shapes
+    // and logo while loading and its captions appear as soon as the reload has applied.
+
     /**
      * Width of {@code value} in the font that {@link #text} will actually use: the vector
      * font's fractional advance when active, the vanilla glyph width otherwise.
@@ -56,7 +62,7 @@ public final class RenderUtils {
     }
 
     public static void text(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int color, boolean shadow) {
-        if (value == null || value.isEmpty() || (color >>> 24) == 0) {
+        if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
             return;
         }
         if (VectorFontRenderer.isActive()) {
@@ -68,7 +74,7 @@ public final class RenderUtils {
 
     /** Draws {@code value} in the bold weight of the vector font (vanilla fallback otherwise). */
     public static void textBold(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int color, boolean shadow) {
-        if (value == null || value.isEmpty() || (color >>> 24) == 0) {
+        if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
             return;
         }
         if (VectorFontRenderer.isActive()) {
@@ -89,7 +95,7 @@ public final class RenderUtils {
 
     /** Draws text scaled around its top-left corner. */
     public static void scaledText(DrawContext context, TextRenderer textRenderer, String value, float x, float y, float scale, int color, boolean shadow) {
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty() || !PipelineGate.ready()) {
             return;
         }
         if (VectorFontRenderer.isActive()) {
@@ -150,7 +156,7 @@ public final class RenderUtils {
 
     /** Draws letter-spaced text, used for the small futuristic captions. */
     public static void spacedText(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int spacing, int color, boolean shadow) {
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isEmpty() || !PipelineGate.ready()) {
             return;
         }
         if (VectorFontRenderer.isActive()) {
@@ -170,11 +176,13 @@ public final class RenderUtils {
     /**
      * Whether rounded shapes use the GPU SDF pass. In 1.21.11 the HUD, the splash overlay and
      * every screen submit through the same deferred GUI render state, so every zNova surface
-     * uses the shader path; the CPU rasteriser below stays as the fallback for contexts where
-     * no client exists yet.
+     * uses the shader path once {@link SdfRenderer#available()} reports that the custom shader
+     * sources are loaded. Until the first shader reload has applied, and in contexts without a
+     * client, the CPU rasteriser below draws the same shapes with plain vanilla quads, so no
+     * custom pipeline is ever submitted before it can compile.
      */
     private static boolean useSdf() {
-        return MinecraftClient.getInstance() != null;
+        return MinecraftClient.getInstance() != null && SdfRenderer.available();
     }
 
     /* ------------------------------------------------------------ material panels */

@@ -73,6 +73,6 @@ public abstract class TitleScreenMixin {
         // Vector-font tagline below the badge.
         Brand.tagline(context, textRenderer, centerX, logoBottom + 12.0F, 1.0F);
 
-        // The version plate is drawn for every screen by ScreenBrandingMixin (now v2.7.0).
+        // The version plate is drawn for every screen by ScreenBrandingMixin (now v2.7.1).
     }
 }

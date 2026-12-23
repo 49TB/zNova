@@ -21,7 +21,7 @@ import org.joml.Matrix3x2fStack;
  * drawn above it refract the pixels that are really behind them.
  */
 public final class Brand {
-    /** Bottom-corner branding, e.g. {@code zNova Client v2.7.0}. */
+    /** Bottom-corner branding, e.g. {@code zNova Client v2.7.1}. */
     public static final String FOOTER = "zNova Client v" + ZNovaClient.VERSION;
 
     /** The startup/home screen subtitle, exactly as the client is named. */

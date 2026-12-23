@@ -196,6 +196,15 @@ public final class SdfRenderer {
 
     /* -------------------------------------------------------------- submission */
 
+    /**
+     * Whether the custom SDF pipeline can be drawn yet. Its shader sources are only available
+     * after the client shader reloader has applied, so callers keep to plain
+     * {@code DrawContext} primitives while resources are still loading.
+     */
+    public static boolean available() {
+        return PipelineGate.ready();
+    }
+
     private static void submit(DrawContext context, float x, float y, float width, float height,
                                float[] radii, float thickness, int leftColor, int rightColor,
                                int material, int extraFlags, float sheen, float blur,
@@ -208,9 +217,26 @@ public final class SdfRenderer {
         if (scissor != null && (scissor.width() <= 0 || scissor.height() <= 0)) {
             return;
         }
+        if (!available()) {
+            // Shader sources are not loaded yet (first resource reload): never submit the
+            // custom pipeline here, fall back to a plain vanilla quad.
+            context.fill(Math.round(x), Math.round(y), Math.round(x + width), Math.round(y + height),
+                    leftColor);
+            return;
+        }
 
-        TextureSetup backdrop = ThemeTextureManager.get().backdropSetup();
-        boolean hasBackdrop = wantsBackdrop && backdrop.texure0() != null;
+        // Sampler0 is only bound when a themed wallpaper texture really exists; otherwise the
+        // element carries TextureSetup.empty() and the shader's uHasBackdrop flag stays off,
+        // so a missing backdrop can never make the renderer sample an unbound texture.
+        TextureSetup setup = TextureSetup.empty();
+        boolean hasBackdrop = false;
+        if (wantsBackdrop) {
+            TextureSetup backdrop = ThemeTextureManager.get().backdropSetup();
+            if (backdrop != null && backdrop.texure0() != null) {
+                setup = backdrop;
+                hasBackdrop = true;
+            }
+        }
         int blurBits = Math.round(clamp(blur, 0.0F, 1.0F) * 15.0F) & 15;
         int flags = extraFlags | (hasBackdrop ? FLAG_BACKDROP : 0) | (blurBits << 2);
 
@@ -219,7 +245,7 @@ public final class SdfRenderer {
         Matrix3x2f pose = new Matrix3x2f();
         pose.set(context.getMatrices());
         state.addSimpleElement(new Element(pose, x, y, width, height, radii, thickness,
-                leftColor, rightColor, material, flags, sheen, clock, backdrop, scissor));
+                leftColor, rightColor, material, flags, sheen, clock, setup, scissor));
     }
 
     /** Current animation clock in seconds, wrapped to the 0..800 range carried by Position.z. */

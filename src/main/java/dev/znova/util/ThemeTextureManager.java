@@ -20,10 +20,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Owns the high-definition, theme-driven wallpaper texture.
  * <p>
  * The heavy {@link WallpaperGenerator} pass runs on a private daemon worker thread, so a
- * theme change never stalls a frame. Completed images are uploaded on the render thread from
- * {@link #tick()} (called once per client tick) or lazily from the first render call that
- * needs the texture. The GPU texture is always 2048x1152: the placeholder registered at
- * startup has the final size, so updates reuse the same GL texture and texture view and any
+ * theme change never stalls a frame. All GL work - creating the texture, uploading finished
+ * images and scheduling a new pass - happens only in {@link #tick()} (called once per client
+ * tick, outside any render pass). The render-driven getters ({@link #backdropSetup()},
+ * {@link #isReady()}, {@link #wallpaperId()}) only read the current state: in 1.21.11
+ * creating a {@code NativeImageBackedTexture} inside an open render pass throws
+ * "Close the existing render pass before performing additional commands", so render code
+ * never touches the texture. The GPU texture is always 2048x1152: the placeholder registered
+ * at startup has the final size, so updates reuse the same GL texture and texture view and any
  * {@link TextureSetup} that references it stays valid.
  * <p>
  * The same texture backs two features:
@@ -76,45 +80,42 @@ public final class ThemeTextureManager {
     }
 
     /**
-     * Advances the wallpaper on the render thread: uploads a finished image and, when the
-     * theme changed, schedules the next background pass. Safe to call every tick.
+     * Advances the wallpaper on the render thread: registers the texture, uploads a finished
+     * image and, when the theme changed, schedules the next background pass. Safe to call
+     * every tick; a failure only keeps the previous texture and is never thrown at the caller.
      */
     public void tick() {
-        ensureRegistered();
-        uploadCompleted();
-        scheduleIfNeeded();
-    }
-
-    /**
-     * Ensures the texture exists and uploads any finished pass. Called lazily from render
-     * paths so the very first frame already has a valid texture to bind.
-     */
-    public void sync() {
-        ensureRegistered();
-        uploadCompleted();
+        try {
+            ensureRegistered();
+            uploadCompleted();
+            scheduleIfNeeded();
+        } catch (RuntimeException exception) {
+            long now = System.currentTimeMillis();
+            if (now - this.lastUploadErrorLogMs > 10_000L) {
+                this.lastUploadErrorLogMs = now;
+                ZNovaClient.LOGGER.warn("zNova wallpaper update failed; keeping the current texture",
+                        exception);
+            }
+        }
     }
 
     /** Texture id to draw with {@code DrawContext.drawTexture}. Always safe to call. */
     public Identifier wallpaperId() {
-        sync();
         return WALLPAPER;
     }
 
-    /** Whether a usable GPU wallpaper is registered. */
+    /** Whether a usable GPU wallpaper is registered. Never touches GL. */
     public boolean isReady() {
-        sync();
         return this.texture != null;
     }
 
     /**
-     * Texture setup for SDF elements: binds the wallpaper as {@code Sampler0}. When the GPU
+     * Texture setup for SDF elements: binds the wallpaper as {@code Sampler0}. Pure getter -
+     * it never creates or uploads a texture, so it is safe inside a render pass. When the GPU
      * texture is not available the empty setup is returned and the shader disables backdrop
      * sampling through its own flag.
      */
     public TextureSetup backdropSetup() {
-        if (this.texture == null && !this.registerFailed) {
-            sync();
-        }
         return this.backdropSetup;
     }
 

@@ -6,15 +6,18 @@ import dev.znova.hud.HudLayout;
 import dev.znova.module.ModuleManager;
 import dev.znova.module.modules.ClickGuiModule;
 import dev.znova.util.KeyNames;
+import dev.znova.util.PipelineGate;
 import dev.znova.util.ThemeTextureManager;
-import dev.znova.util.VectorFontRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
+import net.fabricmc.fabric.api.resource.v1.reloader.ResourceReloaderKeys;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.resource.ResourceType;
 import net.minecraft.util.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +31,7 @@ public final class ZNovaClient implements ClientModInitializer {
      * {@code gradle.properties} (which also feeds {@code fabric.mod.json}) and the in-game
      * version strings on the title screen, ClickGUI footer, corner plate and watermark.
      */
-    public static final String VERSION = "2.7.0";
+    public static final String VERSION = "2.7.1";
     public static final Logger LOGGER = LoggerFactory.getLogger(NAME);
 
     private static ZNovaClient instance;
@@ -39,9 +42,14 @@ public final class ZNovaClient implements ClientModInitializer {
     public void onInitializeClient() {
         instance = this;
         this.moduleManager = new ModuleManager();
-        // Rasterise the high-DPI glyph atlas on a worker thread so the first text frame never
-        // pays the AWT start-up cost; text uses the vanilla font until it is ready.
-        VectorFontRenderer.prewarm();
+        // Custom shader pipelines can only compile after the client shader reloader has run.
+        // This marker reloader, ordered right after minecraft:shaders, opens PipelineGate so
+        // renderers fall back to plain DrawContext primitives while resources are loading.
+        // The vector font atlas and the wallpaper texture start lazily later on.
+        Identifier gateId = Identifier.of(MOD_ID, "pipeline_gate");
+        ResourceLoader resourceLoader = ResourceLoader.get(ResourceType.CLIENT_RESOURCES);
+        resourceLoader.registerReloader(gateId, PipelineGate.INSTANCE);
+        resourceLoader.addReloaderOrdering(ResourceReloaderKeys.Client.SHADERS, gateId);
         // Restore saved modules, settings, keybinds and HUD positions right after the
         // registry (with all defaults) exists.
         ConfigManager.load(this.moduleManager);

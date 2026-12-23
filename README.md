@@ -10,8 +10,9 @@ bottom-right menu plate.
 > singleplayer and quality-of-life use. It is **not** a cheat client: there is no combat,
 > reach or movement automation aimed at other players.
 
-Current version: **v2.7.0** (Liquid Glass / Liquid Gold / Liquid Silver / Diamond material
-overhaul, HD theme wallpapers, high-DPI vector typography, auto-release workflow).
+Current version: **v2.7.1** (Liquid Glass / Liquid Gold / Liquid Silver / Diamond material
+overhaul, HD theme wallpapers, high-DPI vector typography, auto-release workflow, plus the
+v2.7.1 startup, shader-loading and AWT hardening).
 
 ## UI
 
@@ -278,7 +279,7 @@ gradle wrapper     # once, if you have no wrapper
 ./gradlew build    # Windows: gradlew.bat build
 ```
 
-Jar: `build/libs/znova-2.7.0.jar`. Requires Fabric Loader 0.20+ and Fabric API
+Jar: `build/libs/znova-2.7.1.jar`. Requires Fabric Loader 0.20+ and Fabric API
 0.141.6+1.21.11.
 
 ## Versioning and releases
@@ -292,7 +293,7 @@ all of these together:
    plate, the ClickGUI footer, the startup screen footer and the HUD watermark.
 
 `.github/workflows/release.yml` builds and publishes the mod automatically. Pushing a
-version tag (`v*`, e.g. `v2.7.0`) or starting the workflow manually checks out the repo,
+version tag (`v*`, e.g. `v2.7.1`) or starting the workflow manually checks out the repo,
 sets up Temurin Java 25 with the Gradle cache (Fabric Loom 1.19 needs a JVM 25 runtime for
 Gradle; the mod itself still compiles to Java 21 bytecode through `options.release = 21`),
 runs `./gradlew build`, picks the release jar from `build/libs/` (excluding `-sources` and
@@ -333,7 +334,7 @@ src/main/java/dev/znova/
   util/VectorFontRenderer.java   high-DPI TrueType glyph atlas + vector text pipeline
 ```
 
-## v2.7.0 rendering architecture
+## Rendering architecture (v2.7.0+)
 
 - **Material SDF surfaces.** `SdfRenderer` submits every rounded shape as one float quad
   through `znova:pipeline/sdf_rounded_rect`. Per-element values travel in the vertex stream
@@ -355,6 +356,18 @@ src/main/java/dev/znova/
   linearly-filtered atlas and streams float glyph quads through `znova:core/vector_text`.
   `RenderUtils.text*` dispatches to it automatically; the **Vector Font** toggle in the
   Client settings switches back to the vanilla font if desired.
+- **Startup and reload safety (v2.7.1).** Custom pipelines are only submitted after the
+  client shader reloader has applied: `PipelineGate` is a reloader ordered after
+  `minecraft:shaders`, and `SdfRenderer`/`RenderUtils`/`VectorFontRenderer` fall back to
+  plain `DrawContext` primitives, the CPU rounded-rect rasteriser and the vanilla font while
+  it is closed (the first resource reload). The gate stays open during later reloads such as
+  F3+T, because the previous shader cache remains valid until the new one is applied on the
+  render thread. A missing wallpaper texture
+  degrades to `TextureSetup.empty()` with the shader's backdrop flag off, so `Sampler0` is
+  never bound to a null or stale texture. The wallpaper texture is created and uploaded only
+  from the client tick (never from a render pass), and `VectorFontRenderer` sets
+  `java.awt.headless=true` before touching AWT, starts its atlas worker lazily on the first
+  render-thread frame and falls back to the vanilla font on any failure.
 - **HUD layout.** `HudLayout.resetToCleanGrid(screenWidth, screenHeight)` anchors the
   Watermark top-left, ArrayList top-right, Keystrokes bottom-left, Armor Status beside the
   hotbar and cascades the info pills below the editor instruction bar without overlap.
