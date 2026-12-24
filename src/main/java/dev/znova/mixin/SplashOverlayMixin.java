@@ -111,8 +111,10 @@ public abstract class SplashOverlayMixin {
         RenderUtils.glow(context, barX, barY, barWidth, barHeight, 3.0F,
                 ColorUtils.scaleAlpha(Theme.primary(Math.round(24.0F + 18.0F * pulse)), fade),
                 5, 8.0F);
-        RenderUtils.panel(context, barX, barY, barWidth, barHeight, 5.0F,
-                ColorUtils.scaleAlpha(ColorUtils.rgba(0x0E1219, 200), fade));
+        RenderUtils.roundedRect(context, barX, barY, barWidth, barHeight, 3.0F,
+                ColorUtils.scaleAlpha(ColorUtils.rgba(0x0E1219, 255), fade));
+        RenderUtils.roundedBorder(context, barX, barY, barWidth, barHeight, 3.0F, 1.0F,
+                ColorUtils.scaleAlpha(0x33FFFFFF, fade));
 
         float innerX = barX + 1.0F;
         float innerY = barY + 1.0F;
@@ -152,7 +154,7 @@ public abstract class SplashOverlayMixin {
 
         String minecraft = "Minecraft " + client.getGameVersion();
         RenderUtils.text(context, textRenderer, minecraft,
-                screenWidth - 10.0F - RenderUtils.width(textRenderer, minecraft), screenHeight - 18.0F,
+                screenWidth - 10.0F - textRenderer.getWidth(minecraft), screenHeight - 18.0F,
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x8994A3, 190), fade), false);
     }
 }

@@ -1,8 +1,11 @@
 package dev.znova.util;
 
+import dev.znova.gui.AccountManagerScreen;
+import dev.znova.gui.ClickGuiScreen;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix3x2fStack;
@@ -11,15 +14,13 @@ import org.joml.Matrix3x2fStack;
  * Drawing helpers built on {@link DrawContext}, so they work in the HUD, in screens and on
  * top of the splash overlay.
  * <p>
- * Every rounded shape is delegated to {@link SdfRenderer}: a single quad per shape, an exact
- * float-precision rounded-box SDF and a {@code fwidth}/{@code smoothstep} feather, so edges
- * are anti-aliased at the sub-pixel level at any GUI scale in every screen and in the HUD.
- * The CPU path below stays as a fallback for contexts where no client exists yet: it cuts
- * each rounded corner into horizontal bands and emits them on a quarter-pixel grid with
- * coverage-derived alpha.
- * <p>
- * Text helpers dispatch to {@link VectorFontRenderer} when it is active and fall back to
- * the vanilla {@code TextRenderer} otherwise, so call sites never care which font is live.
+ * On the title screen and in the ClickGUI, rounded shapes are delegated to
+ * {@link SdfRenderer}: a single quad per shape, an exact float-precision rounded-box SDF and
+ * a {@code fwidth}/{@code smoothstep} feather, so edges are anti-aliased at the sub-pixel
+ * level at any GUI scale. The CPU path below is the fallback used by the splash overlay and
+ * the in-game HUD: it cuts each rounded corner into horizontal bands and emits them on a
+ * quarter-pixel grid with coverage-derived alpha, so those surfaces stay smooth without a
+ * shader while the renderer is not ready.
  */
 public final class RenderUtils {
     /** Geometry is emitted on a quarter-pixel grid. */
@@ -30,80 +31,26 @@ public final class RenderUtils {
 
     /* ------------------------------------------------------------------ text */
 
-    // Every text draw (vector font and vanilla fallback alike) waits for PipelineGate: in
-    // 1.21.11 both the znova:core/vector_text pipeline and the vanilla gui_text pipeline fail
-    // to compile while the first resource reload is still running, so drawing text then would
-    // only log shader errors and leave the glyphs undrawn. The splash screen keeps its shapes
-    // and logo while loading and its captions appear as soon as the reload has applied.
-
-    /**
-     * Width of {@code value} in the font that {@link #text} will actually use: the vector
-     * font's fractional advance when active, the vanilla glyph width otherwise.
-     */
-    public static float width(TextRenderer textRenderer, String value) {
-        if (value == null || value.isEmpty()) {
-            return 0.0F;
-        }
-        if (VectorFontRenderer.isActive()) {
-            return VectorFontRenderer.width(value);
-        }
-        return textRenderer.getWidth(value);
-    }
-
-    /** Width of bold text in the active font. */
-    public static float boldWidth(TextRenderer textRenderer, String value) {
-        if (value == null || value.isEmpty()) {
-            return 0.0F;
-        }
-        if (VectorFontRenderer.isActive()) {
-            return VectorFontRenderer.width(value); // same advance; bold is optically wider
-        }
-        return textRenderer.getWidth(value);
-    }
+    // Text draws wait for PipelineGate: in 1.21.11 the vanilla gui_text pipeline (which
+    // context.drawText submits) fails to compile while the first resource reload is still
+    // running, so drawing text then would only log shader errors and leave the glyphs
+    // undrawn. The splash screen keeps its shapes and logo while loading and its captions
+    // appear as soon as the reload has applied.
 
     public static void text(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int color, boolean shadow) {
         if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
-            return;
-        }
-        if (VectorFontRenderer.isActive()) {
-            VectorFontRenderer.draw(context, value, x, y, color);
-            return;
-        }
-        context.drawText(textRenderer, Text.literal(value), Math.round(x), Math.round(y), color, shadow);
-    }
-
-    /** Draws {@code value} in the bold weight of the vector font (vanilla fallback otherwise). */
-    public static void textBold(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int color, boolean shadow) {
-        if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
-            return;
-        }
-        if (VectorFontRenderer.isActive()) {
-            VectorFontRenderer.drawBold(context, value, x, y, color);
             return;
         }
         context.drawText(textRenderer, Text.literal(value), Math.round(x), Math.round(y), color, shadow);
     }
 
     public static void textCentered(DrawContext context, TextRenderer textRenderer, String value, float centerX, float y, int color, boolean shadow) {
-        text(context, textRenderer, value, centerX - width(textRenderer, value) / 2.0F, y, color, shadow);
-    }
-
-    /** Centred bold text. */
-    public static void textCenteredBold(DrawContext context, TextRenderer textRenderer, String value, float centerX, float y, int color, boolean shadow) {
-        textBold(context, textRenderer, value, centerX - boldWidth(textRenderer, value) / 2.0F, y, color, shadow);
+        text(context, textRenderer, value, centerX - textRenderer.getWidth(value) / 2.0F, y, color, shadow);
     }
 
     /** Draws text scaled around its top-left corner. */
     public static void scaledText(DrawContext context, TextRenderer textRenderer, String value, float x, float y, float scale, int color, boolean shadow) {
-        if (value == null || value.isEmpty() || !PipelineGate.ready()) {
-            return;
-        }
-        if (VectorFontRenderer.isActive()) {
-            context.getMatrices().pushMatrix();
-            context.getMatrices().translate(x, y);
-            context.getMatrices().scale(scale, scale);
-            VectorFontRenderer.draw(context, value, 0.0F, 0.0F, color);
-            context.getMatrices().popMatrix();
+        if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
             return;
         }
         context.getMatrices().pushMatrix();
@@ -114,16 +61,13 @@ public final class RenderUtils {
     }
 
     public static void scaledTextCentered(DrawContext context, TextRenderer textRenderer, String value, float centerX, float y, float scale, int color, boolean shadow) {
-        scaledText(context, textRenderer, value, centerX - width(textRenderer, value) * scale / 2.0F, y, scale, color, shadow);
+        scaledText(context, textRenderer, value, centerX - textRenderer.getWidth(value) * scale / 2.0F, y, scale, color, shadow);
     }
 
-    /** Truncates text with a trailing ellipsis so it fits inside {@code maxWidth}. */
+    /** Truncates text with a trailing {@code ..} so it fits inside {@code maxWidth}. */
     public static String fit(TextRenderer textRenderer, String value, float maxWidth) {
-        if (value == null || value.isEmpty() || maxWidth <= 0.0F) {
+        if (maxWidth <= 0.0F) {
             return "";
-        }
-        if (VectorFontRenderer.isActive()) {
-            return VectorFontRenderer.fit(value, maxWidth);
         }
         if (textRenderer.getWidth(value) <= maxWidth) {
             return value;
@@ -140,12 +84,9 @@ public final class RenderUtils {
     }
 
     /** Width of {@code value} when drawn with extra letter spacing. */
-    public static float spacedWidth(TextRenderer textRenderer, String value, int spacing) {
-        if (value == null || value.isEmpty()) {
-            return 0.0F;
-        }
-        if (VectorFontRenderer.isActive()) {
-            return VectorFontRenderer.width(value, spacing);
+    public static int spacedWidth(TextRenderer textRenderer, String value, int spacing) {
+        if (value.isEmpty()) {
+            return 0;
         }
         int width = 0;
         for (int i = 0; i < value.length(); i++) {
@@ -156,11 +97,7 @@ public final class RenderUtils {
 
     /** Draws letter-spaced text, used for the small futuristic captions. */
     public static void spacedText(DrawContext context, TextRenderer textRenderer, String value, float x, float y, int spacing, int color, boolean shadow) {
-        if (value == null || value.isEmpty() || !PipelineGate.ready()) {
-            return;
-        }
-        if (VectorFontRenderer.isActive()) {
-            VectorFontRenderer.drawSpaced(context, value, x, y, spacing, color);
+        if (value == null || value.isEmpty() || (color >>> 24) == 0 || !PipelineGate.ready()) {
             return;
         }
         float cursor = x;
@@ -174,55 +111,19 @@ public final class RenderUtils {
     /* --------------------------------------------------------------- shapes */
 
     /**
-     * Whether rounded shapes use the GPU SDF pass. In 1.21.11 the HUD, the splash overlay and
-     * every screen submit through the same deferred GUI render state, so every zNova surface
-     * uses the shader path once {@link SdfRenderer#available()} reports that the custom shader
-     * sources are loaded. Until the first shader reload has applied, and in contexts without a
-     * client, the CPU rasteriser below draws the same shapes with plain vanilla quads, so no
-     * custom pipeline is ever submitted before it can compile.
+     * Whether the branded screens should use the GPU SDF path. The splash screen and the
+     * in-game HUD render before/without a screen and keep the CPU rasteriser, whose output
+     * is already sub-pixel anti-aliased; the title screen and ClickGUI get the shader. The
+     * path also stays off until the client shader reloader has applied, so the custom
+     * pipeline is never submitted before its shader sources exist.
      */
     private static boolean useSdf() {
-        return MinecraftClient.getInstance() != null && SdfRenderer.available();
-    }
-
-    /* ------------------------------------------------------------ material panels */
-
-    /**
-     * A material panel with the active {@link Theme} material, border, blur and sheen. This is
-     * the default background of every zNova surface: ClickGUI shell and cards, title-screen
-     * buttons, account cards, the HUD editor and HUD widgets.
-     */
-    public static void panel(DrawContext context, float x, float y, float width, float height,
-                             float radius, int fillColor) {
-        if (width <= 0.0F || height <= 0.0F) {
-            return;
-        }
-        if (useSdf()) {
-            SdfRenderer.surface(context, x, y, width, height, radius, fillColor);
-            return;
-        }
-        SurfaceMaterial material = Theme.material();
-        paint(context, x, y, width, height, radius,
-                ColorUtils.lerp(fillColor, material.defaultFillArgb(), 0.5F), 0.0F);
-        paint(context, x, y, width, height, radius, material.defaultBorderArgb(), 1.0F);
-    }
-
-    /** A material panel with explicit material, sheen, border width and blur. */
-    public static void panel(DrawContext context, float x, float y, float width, float height,
-                             float radius, int fillColor, SurfaceMaterial material, float sheen,
-                             float borderWidth, float blur) {
-        if (width <= 0.0F || height <= 0.0F) {
-            return;
-        }
-        if (useSdf()) {
-            SdfRenderer.surface(context, x, y, width, height, radius, material, fillColor, sheen,
-                    borderWidth, blur);
-            return;
-        }
-        paint(context, x, y, width, height, radius,
-                ColorUtils.lerp(fillColor, material.defaultFillArgb(), 0.5F), 0.0F);
-        paint(context, x, y, width, height, radius, material.defaultBorderArgb(),
-                Math.max(1.0F, borderWidth));
+        MinecraftClient client = MinecraftClient.getInstance();
+        return SdfRenderer.available()
+                && client != null
+                && (client.currentScreen instanceof TitleScreen
+                || client.currentScreen instanceof ClickGuiScreen
+                || client.currentScreen instanceof AccountManagerScreen);
     }
 
     /** Anti-aliased rounded rectangle. Radius is clamped to half of the shorter side. */

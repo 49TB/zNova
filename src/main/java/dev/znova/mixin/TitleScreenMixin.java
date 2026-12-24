@@ -3,8 +3,6 @@ package dev.znova.mixin;
 import dev.znova.gui.ClickGuiScreen;
 import dev.znova.util.Brand;
 import dev.znova.util.Logo;
-import dev.znova.util.RenderUtils;
-import dev.znova.util.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
@@ -64,15 +62,10 @@ public abstract class TitleScreenMixin {
         float logoHeight = MathHelper.clamp(height * 0.17F, 44.0F, 104.0F);
         float logoBottom = height / 4.0F + 22.0F;
         float logoTop = logoBottom - logoHeight;
-        // The Nova logo badge sits on a frosted material card using the active surface.
-        float logoWidth = Logo.widthFor(logoHeight);
-        float badgeRadius = MathHelper.clamp(logoHeight * 0.34F, 12.0F, 24.0F);
-        RenderUtils.panel(context, centerX - logoWidth / 2.0F - 16.0F, logoTop - 9.0F,
-                logoWidth + 32.0F, logoHeight + 18.0F, badgeRadius, Theme.primary(34));
         Logo.drawCentered(context, centerX, logoTop, logoHeight, 1.0F, true);
-        // Vector-font tagline below the badge.
-        Brand.tagline(context, textRenderer, centerX, logoBottom + 12.0F, 1.0F);
+        Brand.tagline(context, textRenderer, centerX, logoBottom + 7.0F, 1.0F);
 
-        // The version plate is drawn for every screen by ScreenBrandingMixin (now v2.7.1).
+        // The bottom-right version plate is now drawn for every screen by
+        // ScreenBrandingMixin, so the title screen does not paint a second one here.
     }
 }

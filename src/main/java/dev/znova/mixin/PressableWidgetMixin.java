@@ -65,21 +65,31 @@ public abstract class PressableWidgetMixin {
         boolean highlighted = self.isMouseOver(mouseX, mouseY) || self.isFocused();
         boolean enabled = self.active;
 
-        // Main-menu rows are live material panels (active Liquid Glass / Gold / Silver /
-        // Diamond shader) with the high-DPI vector font for the label.
-        int fill = !enabled ? ColorUtils.rgba(0x0B0E15, 150)
-                : highlighted ? ColorUtils.rgba(0x16212F, 225) : ColorUtils.rgba(0x0B0E15, 190);
-        RenderUtils.panel(context, x, y, width, height, 9.0F, fill);
+        int fill;
+        if (!enabled) {
+            fill = ColorUtils.rgba(0x0B0E15, 150);
+        } else {
+            fill = highlighted ? ColorUtils.rgba(0x16212F, 236) : ColorUtils.rgba(0x0B0E15, 212);
+        }
+        RenderUtils.roundedRect(context, x, y, width, height, 4.5F, fill);
+        if (enabled && highlighted) {
+            RenderUtils.roundedBorderGradient(context, x, y, width, height, 4.5F, 1.0F,
+                    Theme.left(160), Theme.right(160));
+        } else {
+            RenderUtils.roundedBorder(context, x, y, width, height, 4.5F, 1.0F,
+                    ColorUtils.rgba(0xFFFFFF, enabled ? 26 : 14));
+        }
 
         if (enabled && highlighted) {
-            RenderUtils.glow(context, x, y, width, height, 9.0F,
+            RenderUtils.glow(context, x, y, width, height, 4.5F,
                     Theme.primary(38), 4, 6.0F);
             RenderUtils.roundedRect(context, x + 2.0F, y + 4.0F, 2.0F, height - 8.0F, 1.0F,
                     Theme.primary(225));
         }
 
+        int labelWidth = textRenderer.getWidth(label);
         int labelColor = !enabled ? 0xFF7C8899 : highlighted ? 0xFFFFFFFF : 0xFFE6F2FF;
-        RenderUtils.textCentered(context, textRenderer, label.getString(), x + width / 2.0F,
-                y + (height - 9.0F) / 2.0F, labelColor, false);
+        context.drawText(textRenderer, label, x + (width - labelWidth) / 2, y + (height - 8) / 2,
+                labelColor, false);
     }
 }

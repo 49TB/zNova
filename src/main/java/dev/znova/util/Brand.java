@@ -2,26 +2,18 @@ package dev.znova.util;
 
 import dev.znova.ZNovaClient;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.math.MathHelper;
-import org.joml.Matrix3x2fStack;
 
 /**
- * Shared zNova menu chrome: the deep material backdrop and the small caption voice used by
+ * Shared zNova menu chrome: the deep gradient backdrop and the small caption voice used by
  * the home screen and the startup screen.
  * <p>
  * Keeping these in one place means the two branded screens cannot drift apart, and a colour
  * or spacing change in the client's identity only has to be made once.
- * <p>
- * The backdrop paints the generated high-definition theme wallpaper ({@link ThemeTextureManager},
- * 2048x1152, linear-filtered) stretched across the window, then layers the faint technical
- * grid, accent blooms and vignette on top. Because the wallpaper is the exact texture
- * {@link SdfRenderer} binds as the backdrop sampler, the Liquid Glass and Diamond panels
- * drawn above it refract the pixels that are really behind them.
  */
 public final class Brand {
-    /** Bottom-corner branding, e.g. {@code zNova Client v2.7.1}. */
+    /** Bottom-corner branding, e.g. {@code zNova Client v2.5.0}. */
     public static final String FOOTER = "zNova Client v" + ZNovaClient.VERSION;
 
     /** The startup/home screen subtitle, exactly as the client is named. */
@@ -33,9 +25,9 @@ public final class Brand {
     }
 
     /**
-     * Paints the branded home-screen backdrop: the theme wallpaper over a deep fallback
-     * gradient, a faint technical grid, an accent bloom behind the header, a counterweight
-     * low on the right and a soft vignette.
+     * Paints the branded home-screen backdrop: a vertical dark gradient, a faint technical
+     * grid, a cyan bloom behind the header, a violet counterweight low on the right and a soft
+     * vignette.
      *
      * @param opacity 0..1, used by the splash screen's fade-out
      */
@@ -61,15 +53,9 @@ public final class Brand {
         int width = context.getScaledWindowWidth();
         int height = context.getScaledWindowHeight();
 
-        // Deep base gradient: the instant fallback and the darkening veil under the wallpaper.
         context.fillGradient(0, 0, width, height,
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x121823, 255), fade),
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x07080C, 255), fade));
-
-        ThemeTextureManager textures = ThemeTextureManager.get();
-        if (textures.isReady()) {
-            drawWallpaper(context, width, height, fade);
-        }
 
         if (grid) {
             int line = ColorUtils.scaleAlpha(ColorUtils.rgba(0xFFFFFF, 8), fade);
@@ -93,26 +79,6 @@ public final class Brand {
         context.fillGradient(0, Math.round(height * 0.84F), width, height,
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x000000, 0), fade),
                 ColorUtils.scaleAlpha(ColorUtils.rgba(0x000000, 140), fade));
-    }
-
-    /**
-     * Draws the 2048x1152 wallpaper stretched to the window. The quad keeps the texture's
-     * native size and a scaled matrix does the resize, so the source rectangle stays
-     * unambiguous and the linear sampler smooths the downscale.
-     */
-    private static void drawWallpaper(DrawContext context, int width, int height, float fade) {
-        int textureWidth = WallpaperGenerator.WIDTH;
-        int textureHeight = WallpaperGenerator.HEIGHT;
-        if (width <= 0 || height <= 0) {
-            return;
-        }
-        Matrix3x2fStack matrices = context.getMatrices();
-        matrices.pushMatrix();
-        matrices.scale(width / (float) textureWidth, height / (float) textureHeight);
-        context.drawTexture(RenderPipelines.GUI_TEXTURED, ThemeTextureManager.WALLPAPER, 0, 0, 0.0F,
-                0.0F, textureWidth, textureHeight, textureWidth, textureHeight,
-                ColorUtils.rgba(0xFFFFFF, Math.round(255.0F * fade)));
-        matrices.popMatrix();
     }
 
     /** Draws the letter-spaced "zNova Client" caption centred on {@code centerX}. */

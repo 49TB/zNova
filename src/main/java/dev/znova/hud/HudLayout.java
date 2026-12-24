@@ -1,13 +1,10 @@
 package dev.znova.hud;
 
-import dev.znova.ZNovaClient;
 import dev.znova.config.ConfigManager;
 import dev.znova.module.Module;
-import dev.znova.module.ModuleManager;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -19,10 +16,9 @@ import java.util.Map;
 public final class HudLayout {
     private static final Map<String, float[]> POSITIONS = new HashMap<>();
     private static final int MARGIN = 6;
+    /** First row below the HUD editor's four-line instruction header (ends at y = 51). */
+    private static final int DEFAULT_TOP_INSET = 58;
     private static final int COLUMN_GAP = 12;
-    /** Top inset used by the clean grid so elements clear the HUD editor's instruction bar. */
-    public static final float TOP_INSET = 40.0F;
-    private static final float GRID_GAP = 6.0F;
     private static boolean clamped;
     private static String pendingWatermarkRelocation;
 
@@ -59,105 +55,10 @@ public final class HudLayout {
     }
 
     /**
-     * Lays every HUD element out in a clean, non-overlapping grid.
-     * <p>
-     * Anchor rules:
-     * <ul>
-     *     <li><b>Watermark</b> - top-left corner.</li>
-     *     <li><b>ArrayList</b> - top-right corner.</li>
-     *     <li><b>Keystrokes</b> - bottom-left corner.</li>
-     *     <li><b>Armor Status</b> - right of the vanilla hotbar along the bottom edge.</li>
-     *     <li><b>Combat indicator</b> (if present) - bottom-right corner.</li>
-     *     <li><b>Every info pill</b> - cascades down the left column below the watermark, then
-     *     down the right column below the ArrayList, always starting below the top
-     *     instruction bar ({@link #TOP_INSET}) and never entering the keystrokes or armor
-     *     corners.</li>
-     * </ul>
-     * The result is deterministic for a given window size and depends on the modules' real
-     * measured sizes, so no two elements overlap.
-     */
-    public static void resetToCleanGrid(int screenWidth, int screenHeight) {
-        ModuleManager manager = ZNovaClient.getModuleManager();
-        List<Module> modules = manager == null ? List.of() : manager.getModules();
-        resetToCleanGrid(modules, screenWidth, screenHeight);
-    }
-
-    private static void resetToCleanGrid(List<Module> modules, int screenWidth, int screenHeight) {
-        POSITIONS.clear();
-        int width = Math.max(160, screenWidth);
-        int height = Math.max(120, screenHeight);
-        float leftX = MARGIN;
-        float rightEdge = width - MARGIN;
-        float leftY = TOP_INSET;
-        float rightY = TOP_INSET;
-        float leftBottom = height - MARGIN;
-        float rightBottom = height - MARGIN;
-
-        HudModule watermark = find(modules, "Watermark");
-        HudModule arrayList = find(modules, "ArrayList");
-        HudModule keystrokes = find(modules, "Keystrokes");
-        HudModule armor = find(modules, "Armor Status");
-
-        if (watermark != null) {
-            set(watermark.getName(), leftX, leftY);
-            leftY += watermark.getHeight() + GRID_GAP;
-        }
-        if (arrayList != null) {
-            set(arrayList.getName(), rightEdge - arrayList.getWidth(), rightY);
-            rightY += arrayList.getHeight() + GRID_GAP;
-        }
-        if (keystrokes != null) {
-            set(keystrokes.getName(), leftX, height - keystrokes.getHeight() - MARGIN);
-            // Keep the whole bottom-left corner free for the keystrokes box.
-            leftBottom = Math.min(leftBottom, height - keystrokes.getHeight() - MARGIN - GRID_GAP);
-        }
-        if (armor != null) {
-            // The vanilla hotbar is 182 px wide and centred; sit the armor column just right
-            // of it along the bottom edge.
-            float armorX = Math.min(width / 2.0F + 91.0F + 10.0F, rightEdge - armor.getWidth());
-            set(armor.getName(), Math.max(MARGIN, armorX), height - armor.getHeight() - MARGIN);
-            rightBottom = Math.min(rightBottom, height - armor.getHeight() - MARGIN - GRID_GAP);
-        }
-
-        for (Module module : modules) {
-            if (!(module instanceof HudModule hud) || has(hud.getName())) {
-                continue;
-            }
-            float w = hud.getWidth();
-            float h = hud.getHeight();
-            if (hud.getName().toLowerCase(Locale.ROOT).contains("combat")) {
-                set(hud.getName(), rightEdge - w, height - h - MARGIN);
-                rightBottom = Math.min(rightBottom, height - h - MARGIN - GRID_GAP);
-                continue;
-            }
-            if (leftY + h <= leftBottom) {
-                set(hud.getName(), leftX, leftY);
-                leftY += h + GRID_GAP;
-            } else if (rightY + h <= rightBottom) {
-                set(hud.getName(), rightEdge - w, rightY);
-                rightY += h + GRID_GAP;
-            } else {
-                // Extremely short window: stack at the end of the right column, clamped on screen.
-                set(hud.getName(), rightEdge - w, Math.max(TOP_INSET, height - h - MARGIN));
-            }
-        }
-        clamped = true;
-    }
-
-    private static HudModule find(List<Module> modules, String name) {
-        for (Module module : modules) {
-            if (module instanceof HudModule hud && hud.getName().equalsIgnoreCase(name)) {
-                return hud;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Gives every HUD module without a saved position a tidy spot. On a first run (no saved
-     * positions at all) the whole HUD is laid out with {@link #resetToCleanGrid(int, int)};
-     * a partial config only places the missing modules, sliding each one below anything that
-     * already occupies the left column.
+     * Gives every HUD module without a saved position a tidy spot: a single column down the
+     * left side that wraps into a second column when it runs out of screen height. The
+     * column starts below the HUD editor's instruction header so editor text never sits on
+     * top of the default layout.
      */
     public static void ensureDefaults(List<Module> modules) {
         // Sizes are measured through the text renderer, which only exists once the client
@@ -165,50 +66,24 @@ public final class HudLayout {
         if (net.minecraft.client.MinecraftClient.getInstance().textRenderer == null) {
             return;
         }
-        int screenWidth = Math.max(160, mcWidth());
         int screenHeight = Math.max(120, mcHeight());
-        boolean anyPlaced = false;
-        for (Module module : modules) {
-            if (module instanceof HudModule && has(module.getName())) {
-                anyPlaced = true;
-                break;
-            }
-        }
-        if (!anyPlaced) {
-            resetToCleanGrid(modules, screenWidth, screenHeight);
-            return;
-        }
+        float x = MARGIN;
+        float y = DEFAULT_TOP_INSET;
+        float columnWidth = 0.0F;
 
-        float columnX = MARGIN;
-        float cursorY = TOP_INSET;
         for (Module module : modules) {
             if (!(module instanceof HudModule hud) || has(hud.getName())) {
                 continue;
             }
-            float w = hud.getWidth();
-            float h = hud.getHeight();
-            boolean moved = true;
-            while (moved) {
-                moved = false;
-                for (Module other : modules) {
-                    if (!(other instanceof HudModule placed) || placed == hud
-                            || !has(placed.getName())) {
-                        continue;
-                    }
-                    float[] position = get(placed.getName());
-                    boolean horizontal = columnX < position[0] + placed.getWidth() + 4.0F
-                            && columnX + w + 4.0F > position[0];
-                    boolean vertical = cursorY < position[1] + placed.getHeight() + 4.0F
-                            && cursorY + h + 4.0F > position[1];
-                    if (horizontal && vertical) {
-                        cursorY = position[1] + placed.getHeight() + 4.0F;
-                        moved = true;
-                    }
-                }
+            int height = hud.getHeight();
+            if (y + height > screenHeight - MARGIN && y > DEFAULT_TOP_INSET) {
+                x += columnWidth + COLUMN_GAP;
+                y = DEFAULT_TOP_INSET;
+                columnWidth = 0.0F;
             }
-            set(hud.getName(), columnX,
-                    Math.min(cursorY, Math.max(MARGIN, screenHeight - h - MARGIN)));
-            cursorY += h + 4.0F;
+            set(hud.getName(), x, y);
+            y += height + 4.0F;
+            columnWidth = Math.max(columnWidth, hud.getWidth());
         }
         relocateLegacyWatermark(modules);
 

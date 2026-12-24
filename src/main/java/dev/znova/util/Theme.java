@@ -3,15 +3,13 @@ package dev.znova.util;
 import dev.znova.module.modules.ThemeModule;
 
 /**
- * The live look for every zNova surface: accent palette, flagship {@link SurfaceMaterial} and
- * the shape parameters shared by every panel.
+ * The live accent palette for every zNova surface.
  * <p>
  * The {@link ThemeModule} owns the user's choice (a preset or custom RGBA colours plus the
- * active material and sliders); this class is a pure read used by the ClickGUI, the main
- * menu, the startup screen, the HUD and the wallpaper generator. It never mutates a setting
- * or writes the config, so it is safe to call from a render pass. When the module is missing
- * the palette falls back to the zNova default (Liquid Glass), so no screen can ever lose its
- * look.
+ * gradient switch); this class is a pure read used by the ClickGUI, the main menu, the
+ * startup screen and the HUD. It never mutates a setting or writes the config, so it is safe
+ * to call from a render pass. When the module is missing the palette falls back to the zNova
+ * default, so no screen can ever lose its accent.
  * <p>
  * The custom alpha channel is authoritative: the {@code alpha} arguments below scale the
  * picked opacity instead of replacing it. A 50% primary therefore keeps every translucent
@@ -26,15 +24,6 @@ public final class Theme {
     public static final int DEFAULT_PRIMARY = ColorUtils.CYAN;
     /** zNova violet; the same constant renderers reference as {@code ColorUtils.VIOLET}. */
     public static final int DEFAULT_SECONDARY = ColorUtils.VIOLET;
-
-    /** Default surface corner radius in GUI pixels. */
-    public static final float DEFAULT_CORNER_RADIUS = 12.0F;
-    /** Default border stroke thickness in GUI pixels. */
-    public static final float DEFAULT_BORDER_THICKNESS = 1.0F;
-    /** Default specular/sheen multiplier. */
-    public static final float DEFAULT_SHEEN = 1.0F;
-    /** Default glass blur / refraction amount (0..1). */
-    public static final float DEFAULT_GLASS_BLUR = 0.65F;
 
     private Theme() {
     }
@@ -54,36 +43,6 @@ public final class Theme {
     public static boolean gradient() {
         ThemeModule module = ThemeModule.instance();
         return module != null && module.gradientEnabled();
-    }
-
-    /** The active flagship material; Liquid Glass when the theme module is not ready. */
-    public static SurfaceMaterial material() {
-        ThemeModule module = ThemeModule.instance();
-        return module != null ? module.material() : SurfaceMaterial.LIQUID_GLASS;
-    }
-
-    /** Corner radius of the main panels, in GUI pixels. */
-    public static float cornerRadius() {
-        ThemeModule module = ThemeModule.instance();
-        return module != null ? module.cornerRadius() : DEFAULT_CORNER_RADIUS;
-    }
-
-    /** Border thickness of material surfaces, in GUI pixels. */
-    public static float borderThickness() {
-        ThemeModule module = ThemeModule.instance();
-        return module != null ? module.borderThickness() : DEFAULT_BORDER_THICKNESS;
-    }
-
-    /** Specular / sheen multiplier applied by the material shader. */
-    public static float sheenIntensity() {
-        ThemeModule module = ThemeModule.instance();
-        return module != null ? module.sheenIntensity() : DEFAULT_SHEEN;
-    }
-
-    /** Frosted-glass blur / refraction amount (0..1). */
-    public static float glassBlur() {
-        ThemeModule module = ThemeModule.instance();
-        return module != null ? module.glassBlur() : DEFAULT_GLASS_BLUR;
     }
 
     /** Primary accent with an explicit opacity, scaled by the picked alpha channel. */

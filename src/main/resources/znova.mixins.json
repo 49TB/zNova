@@ -29,7 +29,6 @@
     "ServerListAccessor",
     "ServerListMixin",
     "SplashOverlayMixin",
-    "SplashTextRendererMixin",
     "TitleScreenMixin"
   ],
   "injectors": {

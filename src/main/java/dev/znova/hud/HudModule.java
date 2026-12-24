@@ -61,7 +61,7 @@ public abstract class HudModule extends Module {
         int content = getContentWidth();
         if (this.showLabel.getValue() && mc.textRenderer != null) {
             String label = this.labelText.getValue().isEmpty() ? getName() : this.labelText.getValue();
-            content = Math.max(content, (int) Math.ceil(RenderUtils.width(mc.textRenderer, label)));
+            content = Math.max(content, mc.textRenderer.getWidth(label));
         }
         return content + PADDING * 2;
     }
@@ -100,15 +100,15 @@ public abstract class HudModule extends Module {
     public final void renderAt(DrawContext context, int x, int y) {
         TextRenderer textRenderer = mc.textRenderer;
         if (this.showBackground.getValue()) {
-            // Every HUD widget plate is a live material surface: the active Liquid Glass /
-            // Gold / Silver / Diamond shader paints the frosted background and its bevel.
-            RenderUtils.panel(context, x, y, getWidth(), getHeight(), 6.0F, getPanelColor());
+            RenderUtils.roundedRect(context, x, y, getWidth(), getHeight(), 3.5F, getPanelColor());
+            RenderUtils.roundedBorder(context, x, y, getWidth(), getHeight(), 3.5F, 1.0F,
+                    dev.znova.util.ColorUtils.rgba(0xFFFFFF, 12));
         }
 
         int contentY = y + PADDING;
         if (this.showLabel.getValue()) {
             String label = this.labelText.getValue().isEmpty() ? getName() : this.labelText.getValue();
-            RenderUtils.textBold(context, textRenderer, label, x + PADDING, contentY, getTextColor(), false);
+            RenderUtils.text(context, textRenderer, label, x + PADDING, contentY, getTextColor(), false);
             contentY += LINE + 2;
         }
         renderContent(context, textRenderer, x + PADDING, contentY);
@@ -125,6 +125,6 @@ public abstract class HudModule extends Module {
 
     /** Baseline width helper so content sizes stay stable even without a player. */
     protected static int widthOf(String text) {
-        return (int) Math.ceil(RenderUtils.width(mc.textRenderer, text));
+        return mc.textRenderer.getWidth(text);
     }
 }

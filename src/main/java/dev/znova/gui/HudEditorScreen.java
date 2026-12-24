@@ -92,25 +92,21 @@ public final class HudEditorScreen extends Screen {
             if (element.isEnabled()) {
                 element.renderAt(context, x, y);
             } else {
-                    RenderUtils.roundedRect(context, x, y, element.getWidth(), element.getHeight(), 5.0F,
+                RenderUtils.roundedRect(context, x, y, element.getWidth(), element.getHeight(), 3.0F,
                         ColorUtils.rgba(0xFFFFFF, 8));
-                RenderUtils.textCentered(context, textRenderer, element.getName() + " (off)",
-                        x + element.getWidth() / 2.0F, y + element.getHeight() / 2.0F - 4.0F,
-                        ColorUtils.rgba(0x8B95A6, 210), false);
+                RenderUtils.text(context, textRenderer, element.getName() + " (off)",
+                        x + 4.0F, y + 4.0F, ColorUtils.rgba(0x8B95A6, 200), false);
             }
         }
 
         // Chrome is drawn after the elements so HUD content never covers the editor text.
-        // It is a single material bar across the top: elements start below it (HudLayout.TOP_INSET).
-        float barWidth = Math.min(this.width - 12.0F, 640.0F);
-        RenderUtils.panel(context, 6.0F, 6.0F, barWidth, 28.0F, 9.0F, ColorUtils.rgba(0x0B0E15, 185));
-        RenderUtils.textBold(context, textRenderer, "HUD Editor", 16.0F, 11.0F, 0xFFF2FBFF, false);
-        float titleWidth = RenderUtils.boldWidth(textRenderer, "HUD Editor");
-        String hint = RenderUtils.fit(textRenderer,
-                "Drag to move - snaps to edges - right click toggles - style in the bar below",
-                barWidth - titleWidth - 36.0F);
-        RenderUtils.text(context, textRenderer, hint, 16.0F + titleWidth + 12.0F, 13.0F,
-                ColorUtils.rgba(0x8B95A6, 225), false);
+        RenderUtils.text(context, textRenderer, "HUD Editor", 10.0F, 9.0F, 0xFFF2FBFF, false);
+        RenderUtils.text(context, textRenderer, "Drag elements - they snap to edges and each other",
+                10.0F, 20.0F, ColorUtils.rgba(0x8B95A6, 220), false);
+        RenderUtils.text(context, textRenderer, "Label, background and colours: use the selected element's bar",
+                10.0F, 31.0F, ColorUtils.rgba(0x6C7787, 200), false);
+        RenderUtils.text(context, textRenderer, "Grey elements are switched off - right click any element to toggle it",
+                10.0F, 42.0F, ColorUtils.rgba(0x6C7787, 200), false);
 
         if (this.guideX != null) {
             context.fill(Math.round(this.guideX), 0, Math.round(this.guideX) + 1, this.height, Theme.primary(130));
@@ -131,7 +127,9 @@ public final class HudEditorScreen extends Screen {
     private void drawStyleBar(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
         float y = this.height - 24.0F;
         float width = Math.min(this.width - 12.0F, 380.0F);
-        RenderUtils.panel(context, 6.0F, y - 6.0F, width, 22.0F, 7.0F, ColorUtils.rgba(0x0A0A0F, 200));
+        RenderUtils.roundedRect(context, 6.0F, y - 6.0F, width, 22.0F, 4.0F, ColorUtils.rgba(0x0A0A0F, 215));
+        RenderUtils.roundedBorder(context, 6.0F, y - 6.0F, width, 22.0F, 4.0F, 1.0F,
+                Theme.primary(45));
 
         RenderUtils.text(context, textRenderer, RenderUtils.fit(textRenderer, this.selected.getName(), 92.0F),
                 10.0F, y, 0xFFF2FBFF, false);
@@ -152,19 +150,20 @@ public final class HudEditorScreen extends Screen {
     private void drawStyleButton(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
                                  String label, int mouseX, int mouseY) {
         boolean hover = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 13;
-        RenderUtils.roundedRect(context, x, y, width, 13.0F, 4.0F,
-                hover ? Theme.primary(64) : ColorUtils.rgba(0xFFFFFF, 16));
-        RenderUtils.textCentered(context, textRenderer, label, x + width / 2.0F, y + 2.0F,
-                hover ? 0xFFFFFFFF : 0xFFC3D2E0, false);
+        RenderUtils.roundedRect(context, x, y, width, 13.0F, 3.0F,
+                hover ? Theme.primary(55) : ColorUtils.rgba(0xFFFFFF, 16));
+        RenderUtils.text(context, textRenderer, label, x + 4.0F, y + 3.0F,
+                hover ? 0xFF0A0A0F : 0xFFC3D2E0, false);
     }
 
     private void drawButton(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
                             String label, int mouseX, int mouseY) {
         boolean hover = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + 15;
-        RenderUtils.panel(context, x, y, width, 15.0F, 7.0F,
-                hover ? Theme.primary(72) : ColorUtils.rgba(0xFFFFFF, 16));
-        RenderUtils.textCenteredBold(context, textRenderer, label, x + width / 2.0F, y + 4.0F,
-                hover ? 0xFFFFFFFF : 0xFFC3D2E0, false);
+        RenderUtils.roundedRect(context, x, y, width, 15.0F, 4.0F,
+                hover ? Theme.primary(60) : ColorUtils.rgba(0xFFFFFF, 12));
+        RenderUtils.text(context, textRenderer, label,
+                x + (width - textRenderer.getWidth(label)) / 2.0F, y + 4.0F,
+                hover ? 0xFF0A0A0F : 0xFFC3D2E0, false);
     }
 
     @Override
@@ -177,8 +176,10 @@ public final class HudEditorScreen extends Screen {
             return true;
         }
         if (mouseX >= this.resetX && mouseX < this.resetX + 48 && mouseY >= this.resetY && mouseY < this.resetY + 15) {
-            // Re-anchors every element in the clean, non-overlapping grid layout.
-            HudLayout.resetToCleanGrid(this.width, this.height);
+            HudLayout.clear();
+            List<Module> modules = ZNovaClient.getModuleManager() == null
+                    ? List.of() : ZNovaClient.getModuleManager().getModules();
+            HudLayout.ensureDefaults(modules);
             ConfigManager.save();
             return true;
         }

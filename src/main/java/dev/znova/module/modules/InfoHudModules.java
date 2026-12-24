@@ -203,7 +203,7 @@ public final class InfoHudModules {
             if (label.isEmpty()) {
                 return;
             }
-            float textWidth = RenderUtils.width(textRenderer, label);
+            int textWidth = textRenderer.getWidth(label);
             float scale = textWidth <= maxWidth ? 1.0F : maxWidth / textWidth;
             float drawX = centerX - textWidth * scale / 2.0F;
             float drawY = centerY - 4.0F * scale;

@@ -7,7 +7,6 @@ import dev.znova.module.ModuleManager;
 import dev.znova.module.modules.ClickGuiModule;
 import dev.znova.util.KeyNames;
 import dev.znova.util.PipelineGate;
-import dev.znova.util.ThemeTextureManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -31,7 +30,7 @@ public final class ZNovaClient implements ClientModInitializer {
      * {@code gradle.properties} (which also feeds {@code fabric.mod.json}) and the in-game
      * version strings on the title screen, ClickGUI footer, corner plate and watermark.
      */
-    public static final String VERSION = "2.7.1";
+    public static final String VERSION = "2.7.2";
     public static final Logger LOGGER = LoggerFactory.getLogger(NAME);
 
     private static ZNovaClient instance;
@@ -44,8 +43,8 @@ public final class ZNovaClient implements ClientModInitializer {
         this.moduleManager = new ModuleManager();
         // Custom shader pipelines can only compile after the client shader reloader has run.
         // This marker reloader, ordered right after minecraft:shaders, opens PipelineGate so
-        // renderers fall back to plain DrawContext primitives while resources are loading.
-        // The vector font atlas and the wallpaper texture start lazily later on.
+        // the SDF renderer falls back to the CPU rounded-rect rasteriser while resources are
+        // still loading (the splash overlay draws during the first reload).
         Identifier gateId = Identifier.of(MOD_ID, "pipeline_gate");
         ResourceLoader resourceLoader = ResourceLoader.get(ResourceType.CLIENT_RESOURCES);
         resourceLoader.registerReloader(gateId, PipelineGate.INSTANCE);
@@ -65,9 +64,6 @@ public final class ZNovaClient implements ClientModInitializer {
             // release edges to the owning module.
             this.moduleManager.handleKeybinds(client);
             this.moduleManager.onTick();
-            // Uploads finished theme wallpapers and schedules a new background pass when
-            // the palette or material changed.
-            ThemeTextureManager.get().tick();
             ConfigManager.flush();
         });
 

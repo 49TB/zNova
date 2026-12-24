@@ -7,66 +7,51 @@ import dev.znova.module.setting.BooleanSetting;
 import dev.znova.module.setting.ColorSetting;
 import dev.znova.module.setting.ModeSetting;
 import dev.znova.module.setting.Setting;
-import dev.znova.module.setting.SliderSetting;
-import dev.znova.util.SurfaceMaterial;
 import dev.znova.util.Theme;
 
 /**
- * Client-wide theme: accent palette, flagship surface material and shape parameters.
+ * Client-wide accent theme.
  * <p>
  * This is a configuration module, not a gameplay toggle: it is always active so switching it
- * "off" can never silently throw the whole UI back to the default. Its preset, two RGBA
- * colours, the surface material and the glass/border/sheen sliders are still normal settings,
- * so the ClickGUI renders them and {@code ConfigManager} persists them with everything else.
- * <p>
- * The four flagship presets sit at the top of the picker: <b>Liquid Glass</b>,
- * <b>Liquid Gold</b>, <b>Liquid Silver</b> and <b>Diamond</b>. Each one carries an accent pair
- * <em>and</em> its {@link SurfaceMaterial}. The Surface Material selector below the colours
- * can override the material independently, so any palette (or the custom palette) can be
- * mixed with any of the four materials.
+ * "off" can never silently throw the whole UI back to cyan. Its preset, two RGBA colours and
+ * the gradient switch are still normal settings, so the ClickGUI renders them and
+ * {@code ConfigManager} persists them with everything else.
  * <p>
  * State changes are event driven rather than sampled while drawing:
  * <ul>
- *     <li>Picking a preset applies its two colours and material through observers.</li>
- *     <li>Editing either colour or the material by hand flips the selector to {@code Custom}
- *     through the observers, and copies the picked values into the custom storage.</li>
+ *     <li>Picking a preset applies its two colours through the {@link ModeSetting} observer.</li>
+ *     <li>Editing either colour by hand flips the selector to {@code Custom} through the
+ *     {@link ColorSetting} observer, and copies the picked channels into the custom palette.
+ *     </li>
  *     <li>Loading a config keeps the observers quiet and reconciles once in
  *     {@link #onConfigLoaded()}.</li>
  * </ul>
- * The player's own palette lives in hidden storage settings ({@code Custom Primary},
- * {@code Custom Secondary}, {@code Custom Material}). They are ordinary settings, so they
+ * The player's own palette lives in a second pair of {@link ColorSetting}s
+ * ({@code "Custom Primary"} / {@code "Custom Secondary"}). They are ordinary settings, so they
  * are written to and read from {@code znova.json} under their own keys, but the ClickGUI hides
- * them: selecting a preset overwrites only the live values, so choosing {@code Custom} again
- * restores exactly what the player last picked. {@link Theme} is therefore a pure read of the
- * current values and never mutates settings during a frame.
+ * them: selecting {@code Crimson Red} overwrites only the live {@code Primary}/{@code Secondary},
+ * so choosing {@code Custom} again restores exactly the channels the player last picked.
+ * {@link Theme} is therefore a pure read of the current values and never mutates settings
+ * during a frame.
  */
 public final class ThemeModule extends Module {
-    /** Built-in palettes and materials, in display order. */
+    /** Built-in palettes, in display order. */
     public enum Preset {
-        LIQUID_GLASS("Liquid Glass", 0xFF9BE8FF, 0xFF6C8CFF, SurfaceMaterial.LIQUID_GLASS),
-        LIQUID_GOLD("Liquid Gold", 0xFFFFD36E, 0xFFE39A3B, SurfaceMaterial.LIQUID_GOLD),
-        LIQUID_SILVER("Liquid Silver", 0xFFE8EEF7, 0xFF8E9CB2, SurfaceMaterial.LIQUID_SILVER),
-        DIAMOND("Diamond", 0xFFB8F4FF, 0xFFC9A8FF, SurfaceMaterial.DIAMOND),
-        NOVA_GOLD("Nova Gold", 0xFFFFC857, 0xFFF59E0B, SurfaceMaterial.LIQUID_GOLD),
-        AMETHYST_VOID("Amethyst Void", 0xFFB79CFF, 0xFF6D28D9, SurfaceMaterial.LIQUID_GLASS),
-        ZNOVA_DEFAULT("zNova Default", Theme.DEFAULT_PRIMARY, Theme.DEFAULT_SECONDARY,
-                SurfaceMaterial.LIQUID_GLASS),
-        MIDNIGHT_PURPLE("Midnight Purple", 0xFFA78BFA, 0xFF7C3AED, SurfaceMaterial.LIQUID_GLASS),
-        CRIMSON_RED("Crimson Red", 0xFFFF4D6D, 0xFFC2185B, SurfaceMaterial.LIQUID_GLASS),
-        CYBER_CYAN("Cyber Cyan", 0xFF22D3EE, 0xFF0EA5E9, SurfaceMaterial.LIQUID_GLASS),
-        EMERALD("Emerald", 0xFF34D399, 0xFF0E9F6E, SurfaceMaterial.LIQUID_GLASS),
-        MONOCHROME("Monochrome", 0xFFF1F5F9, 0xFF94A3B8, SurfaceMaterial.LIQUID_SILVER);
+        ZNOVA_DEFAULT("zNova Default", Theme.DEFAULT_PRIMARY, Theme.DEFAULT_SECONDARY),
+        MIDNIGHT_PURPLE("Midnight Purple", 0xFFA78BFA, 0xFF7C3AED),
+        CRIMSON_RED("Crimson Red", 0xFFFF4D6D, 0xFFC2185B),
+        CYBER_CYAN("Cyber Cyan", 0xFF22D3EE, 0xFF0EA5E9),
+        EMERALD("Emerald", 0xFF34D399, 0xFF0E9F6E),
+        MONOCHROME("Monochrome", 0xFFF1F5F9, 0xFF94A3B8);
 
         private final String displayName;
         private final int primary;
         private final int secondary;
-        private final SurfaceMaterial material;
 
-        Preset(String displayName, int primary, int secondary, SurfaceMaterial material) {
+        Preset(String displayName, int primary, int secondary) {
             this.displayName = displayName;
             this.primary = primary;
             this.secondary = secondary;
-            this.material = material;
         }
 
         public String getDisplayName() {
@@ -80,13 +65,9 @@ public final class ThemeModule extends Module {
         public int getSecondary() {
             return this.secondary;
         }
-
-        public SurfaceMaterial getMaterial() {
-            return this.material;
-        }
     }
 
-    /** Every card the preset picker draws: the built-in presets plus {@code Custom}. */
+    /** Every chip the preset picker draws: the built-in palettes plus {@code Custom}. */
     public static final int PRESET_COUNT = Preset.values().length + 1;
     /** Index of the synthetic {@code Custom} mode, right after the built-in presets. */
     public static final int CUSTOM_INDEX = Preset.values().length;
@@ -94,44 +75,24 @@ public final class ThemeModule extends Module {
     private static ThemeModule instance;
 
     private final ModeSetting preset = addSetting(new ModeSetting("Preset", 0, modeNames()));
-    private final ColorSetting primary =
-            addSetting(new ColorSetting("Primary", Preset.LIQUID_GLASS.getPrimary()));
-    private final ColorSetting secondary =
-            addSetting(new ColorSetting("Secondary", Preset.LIQUID_GLASS.getSecondary()));
-    private final ModeSetting material =
-            addSetting(new ModeSetting("Surface Material", 0, SurfaceMaterial.displayNames()));
-    private final SliderSetting cornerRadius =
-            addSetting(new SliderSetting("Corner Radius", 4.0F, 20.0F, Theme.DEFAULT_CORNER_RADIUS,
-                    false, 0.5F));
-    private final SliderSetting borderThickness =
-            addSetting(new SliderSetting("Border Width", 0.5F, 3.0F, Theme.DEFAULT_BORDER_THICKNESS,
-                    false, 0.25F));
-    private final SliderSetting glassBlur =
-            addSetting(new SliderSetting("Glass Blur / Refraction", 0.0F, 1.0F,
-                    Theme.DEFAULT_GLASS_BLUR, true, 0.05F));
-    private final SliderSetting sheen =
-            addSetting(new SliderSetting("Specular Sheen", 0.0F, 2.0F, Theme.DEFAULT_SHEEN,
-                    false, 0.05F));
-    private final BooleanSetting gradient = addSetting(new BooleanSetting("Gradient", true));
-    /** The player's own palette and material, kept apart from the preset-driven live values. */
+    private final ColorSetting primary = addSetting(new ColorSetting("Primary", Theme.DEFAULT_PRIMARY));
+    private final ColorSetting secondary = addSetting(new ColorSetting("Secondary", Theme.DEFAULT_SECONDARY));
+    /** The player's own palette, kept apart from the preset-driven live colours. */
     private final ColorSetting customPrimary =
-            addSetting(new ColorSetting("Custom Primary", Preset.LIQUID_GLASS.getPrimary()));
+            addSetting(new ColorSetting("Custom Primary", Theme.DEFAULT_PRIMARY));
     private final ColorSetting customSecondary =
-            addSetting(new ColorSetting("Custom Secondary", Preset.LIQUID_GLASS.getSecondary()));
-    private final ModeSetting customMaterial =
-            addSetting(new ModeSetting("Custom Material", 0, SurfaceMaterial.displayNames()));
+            addSetting(new ColorSetting("Custom Secondary", Theme.DEFAULT_SECONDARY));
+    private final BooleanSetting gradient = addSetting(new BooleanSetting("Gradient", true));
 
-    /** Guards the preset -> live writes so they do not look like a manual edit. */
+    /** Guards the preset -> colour writes so they do not look like a manual colour edit. */
     private boolean applyingPreset;
 
     public ThemeModule() {
         super("Theme", Category.CLIENT,
-                "Always-on look: Liquid Glass, Gold, Silver and Diamond presets, custom RGBA, border radius, blur and sheen.",
-                true);
+                "Always-on accent colours: presets, custom RGBA, gradients and a 2D picker.", true);
         this.preset.setChangeListener(this::applySelectedPreset);
         this.primary.setChangeListener(this::markCustom);
         this.secondary.setChangeListener(this::markCustom);
-        this.material.setChangeListener(this::markMaterialCustom);
         instance = this;
     }
 
@@ -194,53 +155,22 @@ public final class ThemeModule extends Module {
         return this.secondary.getColor();
     }
 
-    /** The saved custom primary, shown on the {@code Custom} card while a preset is active. */
+    /** The saved custom primary, shown on the {@code Custom} chip even while a preset is active. */
     public int customPrimaryColor() {
         return this.customPrimary.getColor();
     }
 
-    /** The saved custom secondary, shown on the {@code Custom} card. */
+    /** The saved custom secondary, shown on the {@code Custom} chip. */
     public int customSecondaryColor() {
         return this.customSecondary.getColor();
     }
 
-    /** The active flagship surface material. */
-    public SurfaceMaterial material() {
-        return SurfaceMaterial.byId(this.material.getIndex());
-    }
-
-    /** Material index of the currently selected preset, or the custom material. */
-    public SurfaceMaterial materialForPreset(int index) {
-        if (index >= 0 && index < Preset.values().length) {
-            return Preset.values()[index].getMaterial();
-        }
-        return SurfaceMaterial.byId(this.customMaterial.getIndex());
-    }
-
-    public float cornerRadius() {
-        return this.cornerRadius.getValue();
-    }
-
-    public float borderThickness() {
-        return this.borderThickness.getValue();
-    }
-
-    public float glassBlur() {
-        return this.glassBlur.getValue();
-    }
-
-    public float sheenIntensity() {
-        return this.sheen.getValue();
-    }
-
     /**
-     * Whether a setting is internal storage rather than a row the ClickGUI should draw.
-     * The custom palette and custom material are edited through the live Primary/Secondary
-     * pickers and the Surface Material selector.
+     * Whether a setting is internal palette storage rather than a row the ClickGUI should draw.
+     * The custom channels are edited through the normal Primary/Secondary pickers.
      */
     public boolean isCustomStorage(Setting setting) {
-        return setting == this.customPrimary || setting == this.customSecondary
-                || setting == this.customMaterial;
+        return setting == this.customPrimary || setting == this.customSecondary;
     }
 
     /**
@@ -264,32 +194,29 @@ public final class ThemeModule extends Module {
         try {
             this.primary.setColor(preset.getPrimary());
             this.secondary.setColor(preset.getSecondary());
-            this.material.setIndexSilently(preset.getMaterial().id());
         } finally {
             this.applyingPreset = false;
         }
     }
 
-    /** Restores the player's saved palette and material into the live values. */
+    /** Restores the player's saved palette into the live colours. */
     private void applyCustom() {
         this.applyingPreset = true;
         try {
             this.primary.setColor(this.customPrimary.getColor());
             this.secondary.setColor(this.customSecondary.getColor());
-            this.material.setIndexSilently(this.customMaterial.getIndex());
         } finally {
             this.applyingPreset = false;
         }
     }
 
-    /** Copies the live colour and material values into the custom storage. */
+    /** Copies the live channels into the custom palette so they survive a preset switch. */
     private void syncCustomFromLive() {
         boolean wasApplying = this.applyingPreset;
         this.applyingPreset = true;
         try {
             this.customPrimary.setColor(this.primary.getColor());
             this.customSecondary.setColor(this.secondary.getColor());
-            this.customMaterial.setIndexSilently(this.material.getIndex());
         } finally {
             this.applyingPreset = wasApplying;
         }
@@ -309,24 +236,12 @@ public final class ThemeModule extends Module {
         }
     }
 
-    /** Picking a material by hand detaches the theme from its preset, like picking a colour. */
-    private void markMaterialCustom() {
-        if (this.applyingPreset || ConfigManager.isLoading()) {
-            return;
-        }
-        syncCustomFromLive();
-        if (this.preset.getIndex() != CUSTOM_INDEX) {
-            this.preset.setIndexSilently(CUSTOM_INDEX);
-            ConfigManager.requestSave();
-        }
-    }
-
-    /** Applies a built-in preset or restores the custom one; used by the ClickGUI cards. */
+    /** Applies a built-in palette or restores the custom one; used by the ClickGUI chips. */
     public void selectPreset(int index) {
         if (index < 0 || index >= PRESET_COUNT) {
             return;
         }
-        // setIndex fires the observer, which applies the preset or restores the custom look.
+        // setIndex fires the observer, which applies the preset or restores the custom palette.
         this.preset.setIndex(index);
     }
 

@@ -86,11 +86,11 @@ public final class ArrayListModule extends HudModule {
     }
 
     private int rowTextWidth(TextRenderer textRenderer, Module module) {
-        float width = RenderUtils.width(textRenderer, module.getName());
+        int width = textRenderer.getWidth(module.getName());
         if (this.showKeybinds.getValue() && module.getKeybind() != KeyNames.NONE) {
-            width += KEY_GAP + RenderUtils.width(textRenderer, "[" + module.getKeybindName() + "]");
+            width += KEY_GAP + textRenderer.getWidth("[" + module.getKeybindName() + "]");
         }
-        return (int) Math.ceil(width);
+        return width;
     }
 
     @Override
@@ -126,7 +126,7 @@ public final class ArrayListModule extends HudModule {
             float plateX = x + contentWidth - plateWidth;
             float visibility = row.visibility;
 
-            RenderUtils.panel(context, plateX, rowY, plateWidth, ROW_HEIGHT, 4.0F,
+            RenderUtils.roundedRect(context, plateX, rowY, plateWidth, ROW_HEIGHT, 3.0F,
                     ColorUtils.rgba(0x0A0A0F, Math.round(192.0F * visibility)));
 
             float barX = plateX + plateWidth - 2.0F;
@@ -138,13 +138,13 @@ public final class ArrayListModule extends HudModule {
             float textRight = plateX + plateWidth - 7.0F;
             float textY = rowY + (ROW_HEIGHT - 8) / 2.0F;
             if (row.keyText != null) {
-                float keyWidth = RenderUtils.width(textRenderer, row.keyText);
+                int keyWidth = textRenderer.getWidth(row.keyText);
                 RenderUtils.text(context, textRenderer, row.keyText, textRight - keyWidth, textY,
                         Theme.primary(Math.round(220.0F * visibility)), false);
                 textRight -= keyWidth + KEY_GAP;
             }
             RenderUtils.text(context, textRenderer, row.name,
-                    textRight - RenderUtils.width(textRenderer, row.name), textY,
+                    textRight - textRenderer.getWidth(row.name), textY,
                     ColorUtils.rgba(0xF2FBFF, Math.round(235.0F * visibility)), false);
 
             rowY += ROW_HEIGHT + ROW_GAP;

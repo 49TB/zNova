@@ -8,9 +8,7 @@ import dev.znova.account.MicrosoftAuthManager;
 import dev.znova.account.SavedAccount;
 import dev.znova.util.Brand;
 import dev.znova.util.ColorUtils;
-import dev.znova.util.Logo;
 import dev.znova.util.RenderUtils;
-import dev.znova.util.SdfRenderer;
 import dev.znova.util.Theme;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.Click;
@@ -234,34 +232,27 @@ public final class AccountManagerScreen extends Screen {
         TextRenderer textRenderer = this.client.textRenderer;
         context.fill(0, 0, this.width, this.height, ColorUtils.rgba(0x04040A, 130));
 
-        // The modal shell is the flagship material surface with the shared corner radius.
-        float shellRadius = Theme.cornerRadius() + 4.0F;
-        RenderUtils.glow(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, shellRadius,
-                Theme.primary(32), 5, 12.0F);
-        RenderUtils.panel(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, shellRadius,
-                ColorUtils.rgba(0x0B0B13, 150));
+        RenderUtils.glow(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 14.0F,
+                Theme.primary(24), 4, 9.0F);
+        RenderUtils.roundedRect(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight, 13.0F,
+                ColorUtils.rgba(0x0B0B13, 246));
+        RenderUtils.roundedBorderGradient(context, this.panelX, this.panelY, this.panelWidth, this.panelHeight,
+                13.0F, 1.0F, Theme.left(52), Theme.right(52));
         RenderUtils.hairline(context, this.panelX + 28.0F, this.panelY + 1.2F, this.panelWidth - 56.0F,
                 ColorUtils.rgba(0xFFFFFF, 30));
 
-        // Nova logo badge + vector-font title.
-        float logoHeight = 15.0F;
-        float logoX = this.panelX + PADDING + 2.0F;
-        float logoY = this.panelY + 8.0F;
-        float badgeWidth = Logo.widthFor(logoHeight) + 12.0F;
-        RenderUtils.panel(context, logoX - 4.0F, logoY - 3.0F, badgeWidth, logoHeight + 6.0F, 6.0F,
-                Theme.primary(24));
-        Logo.draw(context, logoX + 2.0F, logoY, logoHeight, 1.0F, false);
-        float titleX = logoX + badgeWidth + 4.0F;
-        RenderUtils.textBold(context, textRenderer, "Account Manager", titleX,
+        RenderUtils.text(context, textRenderer, "Account Manager", this.panelX + PADDING + 2.0F,
                 this.panelY + 10.0F, 0xFFF7FDFF, false);
-        RenderUtils.roundedHorizontalGradient(context, titleX, this.panelY + 23.0F,
+        RenderUtils.roundedHorizontalGradient(context, this.panelX + PADDING + 2.0F, this.panelY + 23.0F,
                 14.0F, 1.5F, 0.75F, Theme.left(220), Theme.right(220));
 
         float backX = backX();
         float backY = backY();
         boolean backHover = isInside(mouseX, mouseY, backX, backY, BACK_WIDTH, BACK_HEIGHT);
-        RenderUtils.panel(context, backX, backY, BACK_WIDTH, BACK_HEIGHT, 6.0F,
-                ColorUtils.rgba(0xFFFFFF, backHover ? 26 : 12));
+        RenderUtils.roundedRect(context, backX, backY, BACK_WIDTH, BACK_HEIGHT, 4.0F,
+                ColorUtils.rgba(0xFFFFFF, backHover ? 22 : 10));
+        RenderUtils.roundedBorder(context, backX, backY, BACK_WIDTH, BACK_HEIGHT, 4.0F, 1.0F,
+                Theme.primary(backHover ? 125 : 45));
         RenderUtils.textCentered(context, textRenderer, "Back", backX + BACK_WIDTH / 2.0F,
                 backY + 4.0F, backHover ? 0xFFFFFFFF : 0xFFC3D2E0, false);
 
@@ -283,7 +274,7 @@ public final class AccountManagerScreen extends Screen {
                 ColorUtils.rgba(0x5E6A7A, 220), false);
         String footer = Brand.FOOTER;
         RenderUtils.text(context, textRenderer, footer,
-                this.panelX + this.panelWidth - PADDING - RenderUtils.width(textRenderer, footer),
+                this.panelX + this.panelWidth - PADDING - textRenderer.getWidth(footer),
                 this.panelY + this.panelHeight - 13.0F, ColorUtils.rgba(0x5E6A7A, 210), false);
     }
 
@@ -300,20 +291,22 @@ public final class AccountManagerScreen extends Screen {
         RenderUtils.spacedText(context, textRenderer, "ACTIVE ACCOUNT", this.leftX, this.contentTop + 6.0F,
                 1, ColorUtils.rgba(0x6C7787, 230), false);
 
-        RenderUtils.panel(context, this.leftX, this.activeCardY, this.leftWidth, ACTIVE_CARD_HEIGHT,
-                10.0F, Theme.primary(26));
+        RenderUtils.roundedRect(context, this.leftX, this.activeCardY, this.leftWidth, ACTIVE_CARD_HEIGHT,
+                8.0F, Theme.primary(16));
+        RenderUtils.roundedBorderGradient(context, this.leftX, this.activeCardY, this.leftWidth,
+                ACTIVE_CARD_HEIGHT, 8.0F, 1.0F, Theme.left(70), Theme.right(70));
 
         PlayerSkinDrawer.draw(context, skinFor(active), Math.round(this.leftX + 10.0F),
                 Math.round(this.activeCardY + 14.0F), 32);
 
         float textX = this.leftX + 50.0F;
         float nameWidth = Math.max(20.0F, this.leftWidth - 58.0F);
-        RenderUtils.textBold(context, textRenderer,
+        RenderUtils.text(context, textRenderer,
                 RenderUtils.fit(textRenderer, active.getUsername(), nameWidth),
-                textX, this.activeCardY + 9.0F, 0xFFF7FDFF, false);
+                textX, this.activeCardY + 10.0F, 0xFFF7FDFF, false);
 
         String badge = active.accountType().displayName();
-        float badgeWidth = RenderUtils.width(textRenderer, badge) + 10.0F;
+        float badgeWidth = textRenderer.getWidth(badge) + 10.0F;
         RenderUtils.roundedRect(context, textX, this.activeCardY + 23.0F, badgeWidth, 11.0F, 3.0F,
                 Theme.primary(28));
         RenderUtils.roundedBorder(context, textX, this.activeCardY + 23.0F, badgeWidth, 11.0F, 3.0F,
@@ -333,7 +326,7 @@ public final class AccountManagerScreen extends Screen {
         if (!accounts.isEmpty()) {
             String count = String.valueOf(accounts.size());
             RenderUtils.text(context, textRenderer, count,
-                    this.leftX + this.leftWidth - RenderUtils.width(textRenderer, count), headerY,
+                    this.leftX + this.leftWidth - textRenderer.getWidth(count), headerY,
                     ColorUtils.rgba(0x5E6A7A, 220), false);
         }
 
@@ -359,12 +352,14 @@ public final class AccountManagerScreen extends Screen {
                 boolean active = account.matches(liveUuid);
                 boolean hover = inList && isInside(mouseX, mouseY, this.listX, rowY, this.listWidth, ROW_HEIGHT);
                 if (active) {
-                    RenderUtils.panel(context, this.listX, rowY, this.listWidth, ROW_HEIGHT, 7.0F,
-                            Theme.primary(hover ? 40 : 28));
+                    RenderUtils.roundedRect(context, this.listX, rowY, this.listWidth, ROW_HEIGHT, 6.0F,
+                            Theme.primary(hover ? 30 : 20));
+                    RenderUtils.roundedBorder(context, this.listX, rowY, this.listWidth, ROW_HEIGHT, 6.0F,
+                            1.0F, Theme.primary(75));
                     RenderUtils.roundedRect(context, this.listX + 2.0F, rowY + 9.0F, 2.0F,
                             ROW_HEIGHT - 18.0F, 1.0F, Theme.primary(230));
                 } else {
-                    RenderUtils.roundedRect(context, this.listX, rowY, this.listWidth, ROW_HEIGHT, 7.0F,
+                    RenderUtils.roundedRect(context, this.listX, rowY, this.listWidth, ROW_HEIGHT, 6.0F,
                             ColorUtils.rgba(0xFFFFFF, hover ? 12 : 6));
                 }
 
@@ -410,11 +405,13 @@ public final class AccountManagerScreen extends Screen {
             boolean active = this.mode == modes[index];
             boolean hover = isInside(mouseX, mouseY, x, this.tabsY, tabWidth, TAB_HEIGHT);
             if (active) {
-                RenderUtils.panel(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 7.0F, Theme.primary(42));
+                RenderUtils.roundedRect(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 5.0F, Theme.primary(30));
+                RenderUtils.roundedBorder(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 5.0F, 1.0F,
+                        Theme.primary(95));
             } else {
-                RenderUtils.roundedRect(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 7.0F,
+                RenderUtils.roundedRect(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 5.0F,
                         ColorUtils.rgba(0xFFFFFF, hover ? 14 : 7));
-                RenderUtils.roundedBorder(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 7.0F, 1.0F,
+                RenderUtils.roundedBorder(context, x, this.tabsY, tabWidth, TAB_HEIGHT, 5.0F, 1.0F,
                         ColorUtils.rgba(0xFFFFFF, hover ? 28 : 14));
             }
             RenderUtils.textCentered(context, textRenderer, modes[index].label, x + tabWidth / 2.0F,
@@ -462,8 +459,10 @@ public final class AccountManagerScreen extends Screen {
         float height = widget.getHeight() + FIELD_INSET * 2.0F;
         boolean focused = widget.isFocused();
         boolean hover = isInside(mouseX, mouseY, x, y, width, height);
-        RenderUtils.panel(context, x, y, width, height, 8.0F,
-                ColorUtils.rgba(0xFFFFFF, focused ? 24 : hover ? 16 : 10));
+        RenderUtils.roundedRect(context, x, y, width, height, 5.0F,
+                ColorUtils.rgba(0xFFFFFF, focused ? 16 : hover ? 13 : 8));
+        RenderUtils.roundedBorderGradient(context, x, y, width, height, 5.0F, 1.0F,
+                Theme.left(focused ? 155 : 42), Theme.right(focused ? 155 : 42));
 
         if (!widget.isVisible()) {
             return;
@@ -478,9 +477,12 @@ public final class AccountManagerScreen extends Screen {
     }
 
     private void renderMicrosoft(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
-        RenderUtils.panel(context, this.rightX, this.formTop, this.rightWidth, 56.0F, 9.0F, Theme.primary(18));
-        RenderUtils.textBold(context, textRenderer, "Device code sign-in", this.rightX + 10.0F,
-                this.formTop + 6.0F, 0xFFF1F8FF, false);
+        RenderUtils.roundedRect(context, this.rightX, this.formTop, this.rightWidth, 56.0F, 7.0F,
+                Theme.primary(10));
+        RenderUtils.roundedBorder(context, this.rightX, this.formTop, this.rightWidth, 56.0F, 7.0F,
+                1.0F, Theme.primary(40));
+        RenderUtils.text(context, textRenderer, "Device code sign-in", this.rightX + 10.0F,
+                this.formTop + 7.0F, 0xFFF1F8FF, false);
         RenderUtils.text(context, textRenderer,
                 RenderUtils.fit(textRenderer, "1. Start the login, then copy the code.", this.rightWidth - 20.0F),
                 this.rightX + 10.0F, this.formTop + 20.0F, ColorUtils.rgba(0x8B95A6, 225), false);
@@ -493,7 +495,7 @@ public final class AccountManagerScreen extends Screen {
         MicrosoftAuthManager microsoft = MicrosoftAuthManager.get();
         MicrosoftAuth.DeviceCode code = microsoft.deviceCode();
         if (code != null) {
-            float codeY = this.formTop + 62.0F;
+            float codeY = microsoftCodeY();
             RenderUtils.roundedRect(context, this.rightX, codeY, this.rightWidth, 46.0F, 6.0F,
                     ColorUtils.rgba(0xFFFFFF, 8));
             RenderUtils.roundedBorderGradient(context, this.rightX, codeY, this.rightWidth, 46.0F, 6.0F,
@@ -511,6 +513,19 @@ public final class AccountManagerScreen extends Screen {
                     this.rightX + this.rightWidth / 2.0F, this.formTop + 72.0F,
                     ColorUtils.rgba(0x6C7787, 220), false);
         }
+    }
+
+    /**
+     * Top edge of the Microsoft device-code box. Short windows clamp the panel height, so the
+     * box is pulled up to stay clear of the status line drawn just above the action button
+     * ({@code actionY - 12}).
+     */
+    private float microsoftCodeY() {
+        float codeY = this.formTop + 62.0F;
+        if (codeY + 46.0F > this.actionY - 15.0F) {
+            codeY = this.actionY - 15.0F - 46.0F;
+        }
+        return codeY;
     }
 
     private void renderStatusAndAction(DrawContext context, TextRenderer textRenderer, int mouseX, int mouseY) {
@@ -551,12 +566,14 @@ public final class AccountManagerScreen extends Screen {
     private void drawActionButton(DrawContext context, TextRenderer textRenderer, float x, float y, float width,
                                   float height, String label, int mouseX, int mouseY, boolean enabled) {
         boolean hover = enabled && isInside(mouseX, mouseY, x, y, width, height);
-        int fillAlpha = enabled ? (hover ? 84 : 48) : 12;
-        SdfRenderer.surfaceGradient(context, x, y, width, height, 8.0F, Theme.material(),
-                Theme.left(fillAlpha), Theme.right(fillAlpha), Math.max(0.9F, Theme.sheenIntensity()),
-                1.0F, Theme.glassBlur());
-        RenderUtils.textCenteredBold(context, textRenderer, label, x + width / 2.0F, y + 5.5F,
-                enabled ? (hover ? 0xFFFFFFFF : 0xFFF2FBFF) : ColorUtils.rgba(0x6C7787, 220),
+        RenderUtils.roundedHorizontalGradient(context, x, y, width, height, 5.0F,
+                Theme.left(enabled ? (hover ? 72 : 42) : 12),
+                Theme.right(enabled ? (hover ? 72 : 42) : 12));
+        RenderUtils.roundedBorderGradient(context, x, y, width, height, 5.0F, 1.0F,
+                Theme.left(enabled ? (hover ? 175 : 95) : 26),
+                Theme.right(enabled ? (hover ? 175 : 95) : 26));
+        RenderUtils.textCentered(context, textRenderer, label, x + width / 2.0F, y + 6.0F,
+                enabled ? (hover ? 0xFFFFFFFF : Theme.primary(245)) : ColorUtils.rgba(0x6C7787, 220),
                 false);
     }
 
@@ -586,7 +603,7 @@ public final class AccountManagerScreen extends Screen {
 
             if (this.mode == Mode.MICROSOFT) {
                 if (MicrosoftAuthManager.get().deviceCode() != null
-                        && isInside(mouseX, mouseY, this.rightX, this.formTop + 62.0F, this.rightWidth, 46.0F)) {
+                        && isInside(mouseX, mouseY, this.rightX, microsoftCodeY(), this.rightWidth, 46.0F)) {
                     copyAndOpen();
                     return true;
                 }

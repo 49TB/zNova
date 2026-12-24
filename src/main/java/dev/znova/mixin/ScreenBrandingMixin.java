@@ -2,6 +2,8 @@ package dev.znova.mixin;
 
 import dev.znova.ZNovaClient;
 import dev.znova.gui.AccountManagerScreen;
+import dev.znova.gui.ClickGuiScreen;
+import dev.znova.gui.HudEditorScreen;
 import dev.znova.util.ColorUtils;
 import dev.znova.util.Logo;
 import dev.znova.util.RenderUtils;
@@ -22,9 +24,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code Screen.renderWithTooltip} is the one method every menu passes through, after its
  * background, widgets and deferred tooltips have been submitted. Injecting at its tail means
  * the mark sits above the screen's own chrome without replacing any screen class, so the
- * inventory, pause menu, server list, title screen and ClickGUI all get the same bottom-right
- * branding. The logo texture is shared with the splash screen and the HUD watermark and keeps
- * its linear sampler, so it stays crisp at this small size.
+ * inventory, pause menu, server list, title screen and every other menu get the same
+ * bottom-right branding. The logo texture is shared with the splash screen and the HUD
+ * watermark and keeps its linear sampler, so it stays crisp at this small size.
  */
 @Mixin(Screen.class)
 public abstract class ScreenBrandingMixin {
@@ -39,9 +41,13 @@ public abstract class ScreenBrandingMixin {
         if (client == null || client.currentScreen != (Object) this) {
             return;
         }
-        // The Account Manager paints its own footer inside the modal. The corner plate would
-        // overlap it at small GUI scales, so this one screen opts out of the branding.
-        if (client.currentScreen instanceof AccountManagerScreen) {
+        // Screens that paint their own bottom-edge chrome opt out of the plate: the Account
+        // Manager footer and the ClickGUI footer/hotkey hint would be covered at small GUI
+        // scales, and the HUD editor's style bar and draggable elements share the bottom edge
+        // with the plate. Every other screen keeps the corner branding.
+        if (client.currentScreen instanceof AccountManagerScreen
+                || client.currentScreen instanceof ClickGuiScreen
+                || client.currentScreen instanceof HudEditorScreen) {
             return;
         }
         TextRenderer textRenderer = client.textRenderer;
@@ -52,8 +58,8 @@ public abstract class ScreenBrandingMixin {
         String label = "zNova";
         String version = "v" + ZNovaClient.VERSION;
         float logoWidth = Logo.widthFor(LOGO_HEIGHT);
-        float labelWidth = RenderUtils.width(textRenderer, label);
-        float versionWidth = RenderUtils.width(textRenderer, version);
+        float labelWidth = textRenderer.getWidth(label);
+        float versionWidth = textRenderer.getWidth(version);
         float plateWidth = 7.0F + logoWidth + 5.0F + labelWidth + 5.0F + versionWidth + 8.0F;
 
         int width = context.getScaledWindowWidth();
@@ -64,15 +70,17 @@ public abstract class ScreenBrandingMixin {
             return;
         }
 
-        RenderUtils.panel(context, x, y, plateWidth, PLATE_HEIGHT, 8.0F,
-                ColorUtils.rgba(0x0A0D13, 190));
+        RenderUtils.roundedRect(context, x, y, plateWidth, PLATE_HEIGHT, 6.0F,
+                ColorUtils.rgba(0x0A0D13, 225));
+        RenderUtils.roundedBorder(context, x, y, plateWidth, PLATE_HEIGHT, 6.0F, 1.0F,
+                Theme.primary(60));
 
         Logo.draw(context, x + 7.0F, y + MathHelper.floor((PLATE_HEIGHT - LOGO_HEIGHT) / 2.0F),
                 LOGO_HEIGHT, 1.0F, false);
 
         float textY = y + (PLATE_HEIGHT - 8.0F) / 2.0F;
         float labelX = x + 7.0F + logoWidth + 5.0F;
-        RenderUtils.textBold(context, textRenderer, label, labelX, textY, 0xFFF2FBFF, false);
+        RenderUtils.text(context, textRenderer, label, labelX, textY, 0xFFF2FBFF, false);
         RenderUtils.text(context, textRenderer, version, labelX + labelWidth + 5.0F, textY,
                 Theme.primary(150), false);
     }
